@@ -1,20 +1,13 @@
-# MusicGen-VN: Core Dependencies (Bạn A & Bạn B)
 --extra-index-url https://download.pytorch.org/whl/cu126
-
-# Deep Learning & Foundation Models
 torch>=2.1.0
 torchaudio>=2.1.0
 transformers>=4.35.0
 peft>=0.6.0
 accelerate>=0.24.0
-
-# Audio Processing & Feature Extraction
 librosa>=0.10.0
 soundfile>=0.12.0
 pyloudnorm>=0.1.0
 scipy>=1.10.0
-
-# UI & Utilities
 gradio>=4.0.0
 tqdm
 numpy
