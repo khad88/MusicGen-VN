@@ -4,6 +4,7 @@ import json
 import time
 import argparse
 
+# Tránh lỗi encoding khi in ký tự tiếng Việt trên Windows console
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
 if hasattr(sys.stderr, "reconfigure"):
@@ -20,6 +21,7 @@ def load_prompts(prompts_path):
 
 
 def run_zero_shot_baseline(device=None, prompts_path=None, single_prompt=None):
+    # Tự động nhận diện GPU hoặc fallback CPU
     if device is None:
         device = "cuda" if torch.cuda.is_available() else "cpu"
 
@@ -31,6 +33,7 @@ def run_zero_shot_baseline(device=None, prompts_path=None, single_prompt=None):
     output_dir = os.path.join(base_dir, "outputs", "baseline_zero_shot")
     os.makedirs(output_dir, exist_ok=True)
 
+    # Nạp prompt từ file cấu hình hoặc prompt lẻ truyền vào
     if single_prompt:
         prompts = [{"id": "custom_sample", "prompt": single_prompt}]
     else:
@@ -41,6 +44,7 @@ def run_zero_shot_baseline(device=None, prompts_path=None, single_prompt=None):
     model_id = "facebook/musicgen-small"
     print(f"Loading {model_id}...")
     
+    # Dùng fp16 trên GPU để tiết kiệm VRAM (phù hợp card 2GB)
     try:
         processor = AutoProcessor.from_pretrained(model_id)
         torch_dtype = torch.float16 if device == "cuda" else torch.float32
@@ -55,12 +59,13 @@ def run_zero_shot_baseline(device=None, prompts_path=None, single_prompt=None):
         processor = AutoProcessor.from_pretrained(model_id)
         model = MusicgenForConditionalGeneration.from_pretrained(
             model_id,
-            torch_dtype=torch.float32
+            torch_dtype=torch_dtype
         ).to("cpu")
 
     model.eval()
 
     sampling_rate = model.config.audio_encoder.sampling_rate
+    # 200 tokens tương đương ~4 giây âm thanh (ở tần số khung 50Hz)
     max_new_tokens = 200
 
     for idx, item in enumerate(prompts, start=1):
@@ -100,6 +105,7 @@ def run_zero_shot_baseline(device=None, prompts_path=None, single_prompt=None):
         elapsed = time.time() - start_time
         audio_data = audio_values[0, 0].cpu().float().numpy()
 
+        # Xuất file WAV chuẩn
         output_path = os.path.join(output_dir, f"{tag}_baseline.wav")
         sf.write(output_path, audio_data, sampling_rate)
         print(f"Saved: {output_path} ({elapsed:.2f}s)")
