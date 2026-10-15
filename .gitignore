@@ -60,6 +60,7 @@ data/raw/
 data/processed/
 data/cache/
 audio_cache/
+outputs/
 *.npy
 *.npz
 *.parquet

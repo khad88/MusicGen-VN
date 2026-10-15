@@ -1,0 +1,38 @@
+[
+  {
+    "id": "dan_bau_en",
+    "instrument": "Đàn Bầu",
+    "lang": "en",
+    "prompt": "Vietnamese traditional Dan Bau monochord playing a slow melodic vibrato, expressive bending pitch"
+  },
+  {
+    "id": "dan_bau_vi",
+    "instrument": "Đàn Bầu",
+    "lang": "vi",
+    "prompt": "Tiếng đàn bầu Việt Nam da diết, nốt uốn cần ngân nga truyền thống"
+  },
+  {
+    "id": "dan_tranh_en",
+    "instrument": "Đàn Tranh",
+    "lang": "en",
+    "prompt": "Vietnamese Dan Tranh 16-string zither playing bright rhythmic arpeggio with glissando"
+  },
+  {
+    "id": "dan_tranh_vi",
+    "instrument": "Đàn Tranh",
+    "lang": "vi",
+    "prompt": "Tiếng đàn tranh Việt Nam gảy thánh thót, vuốt dây trong trẻo"
+  },
+  {
+    "id": "sao_truc_en",
+    "instrument": "Sáo Trúc",
+    "lang": "en",
+    "prompt": "Vietnamese traditional bamboo flute Sao Truc melody with natural breathiness and airy vibrato"
+  },
+  {
+    "id": "sao_truc_vi",
+    "instrument": "Sáo Trúc",
+    "lang": "vi",
+    "prompt": "Tiếng sáo trúc Việt Nam thổi giai điệu quê hương mộc mạc, ngân vang"
+  }
+]
