@@ -1,8 +1,8 @@
 """Bước 3: Trích xuất đặc trưng âm học tự động.
 
 - Ước lượng tần số cơ bản F0 bằng thuật toán pYIN (librosa.pyin).
-- Phân tích độ sáng/ấm của âm sắc qua Trọng tâm phổ (Spectral Centroid).
-- Nhận diện kỹ thuật diễn tấu đặc thù của nhạc cụ (Đàn Bầu uốn cần / rung cần / ngân dài).
+- Lưu Spectral Centroid dạng số đo; không tự gán tính từ âm sắc.
+- Cao độ là ước lượng; kỹ thuật diễn tấu cần được người nghe xác nhận.
 """
 
 from __future__ import annotations
@@ -17,8 +17,9 @@ def extract_acoustic_features(
     seg_audio: np.ndarray,
     target_sr: int = 24000,
     min_voiced_ratio: float = 0.25,
-    fmin_note: str = "C2",
-    fmax_note: str = "C6",
+    fmin_note: str = "C3",
+    fmax_note: str = "C8",
+    instrument_id: str = "sao_truc",
 ) -> Optional[Dict[str, Any]]:
     """Ước lượng F0 (pYIN), Trọng tâm phổ (Spectral Centroid) và Kỹ thuật diễn tấu.
     
@@ -26,8 +27,9 @@ def extract_acoustic_features(
         seg_audio: Mảng âm thanh 4 giây (float32).
         target_sr: Tần số lấy mẫu (Hz).
         min_voiced_ratio: Tỷ lệ tối thiểu các khung thời gian có nốt nhạc (voiced frames).
-        fmin_note: Nốt giới hạn tần số dưới (mặc định C2 ~ 65.4 Hz).
-        fmax_note: Nốt giới hạn tần số trên (mặc định C6 ~ 1046.5 Hz).
+        fmin_note: Giới hạn tìm kiếm dưới (mặc định C3 ~ 130.8 Hz cho sáo).
+        fmax_note: Giới hạn tìm kiếm trên (mặc định C8 ~ 4186.0 Hz cho sáo).
+        instrument_id: Mã nhạc cụ (mặc định sao_truc), không tự xác định kỹ thuật diễn tấu.
         
     Returns:
         Dictionary chứa các thuộc tính âm học hoặc None nếu đoạn âm thanh không rõ nốt.
@@ -39,7 +41,8 @@ def extract_acoustic_features(
         fmax=librosa.note_to_hz(fmax_note),
         sr=target_sr,
     )
-    voiced_f0 = f0[voiced_flag & ~np.isnan(f0)]
+    valid = voiced_flag & np.isfinite(f0)
+    voiced_f0 = f0[valid]
     voiced_ratio = len(voiced_f0) / len(f0) if len(f0) > 0 else 0.0
 
     # Nếu tỷ lệ nốt quá thấp, loại bỏ đoạn này
@@ -50,40 +53,24 @@ def extract_acoustic_features(
     std_f0 = float(np.std(voiced_f0))
     note_en = librosa.hz_to_note(median_f0)
 
-    # 2. Phân tích trọng tâm phổ (Spectral Centroid) - Đo độ sáng / ấm của âm sắc
+    # Centroid là số đo phổ, không phải phép đo độ vang hoặc sự mượt mà.
     centroid = librosa.feature.spectral_centroid(y=seg_audio, sr=target_sr)
     mean_centroid = float(np.mean(centroid))
-
-    if mean_centroid < 1500.0:
-        timbre_en = "resonant warm"
-        timbre_vi = "trầm ấm mộc mạc"
-    elif mean_centroid <= 3000.0:
-        timbre_en = "mellow resonant"
-        timbre_vi = "ngân vang mượt mà"
-    else:
-        timbre_en = "bright harmonics"
-        timbre_vi = "trong trẻo sáng rõ"
-
-    # 3. Phân loại kỹ thuật diễn tấu đặc thù của Đàn Bầu dựa trên độ biến thiên cao độ
-    # Cần uốn linh hoạt: độ dao động F0 cao thể hiện kỹ thuật uốn cần rung luyến
-    if std_f0 > 25.0:
-        technique_en = "slow pitch-bend"
-        technique_vi = "uốn cần luyến láy đặc trưng"
-    elif std_f0 > 10.0:
-        technique_en = "vibrato"
-        technique_vi = "rung cần ngân nga"
-    else:
-        technique_en = "sustained note"
-        technique_vi = "ngân dài tự nhiên"
 
     return {
         "f0_hz": round(median_f0, 2),
         "f0_std": round(std_f0, 2),
+        "f0_p10_hz": round(float(np.percentile(voiced_f0, 10)), 2),
+        "f0_p90_hz": round(float(np.percentile(voiced_f0, 90)), 2),
+        "pitch_status": "estimated",
         "note_en": note_en,
         "voiced_ratio": round(voiced_ratio, 3),
+        "mean_voiced_probability": round(float(np.mean(voiced_probs[valid])), 3),
         "spectral_centroid_hz": round(mean_centroid, 2),
-        "timbre_en": timbre_en,
-        "timbre_vi": timbre_vi,
-        "technique_en": technique_en,
-        "technique_vi": technique_vi,
+        "timbre_en": None,
+        "timbre_vi": None,
+        "timbre_status": "not_inferred",
+        "technique_en": None,
+        "technique_vi": None,
+        "technique_status": "not_inferred",
     }

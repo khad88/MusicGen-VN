@@ -58,6 +58,7 @@ Thumbs.db
 # Audio datasets, waveforms & feature caches
 data/raw/
 data/processed/
+data/exports/
 data/cache/
 audio_cache/
 outputs/
