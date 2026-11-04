@@ -4,13 +4,14 @@
 Nhiệm vụ Tuần 4 (03/11 – 09/11):
 - Gắn LoRA Adapter (r=16, alpha=32) vào Self-Attention và Cross-Attention trên MusicGen-Small.
 - Đóng băng > 98% tham số gốc, chỉ huấn luyện 4.718.592 tham số (~1.1% - 1.57%).
-- Tuân thủ nguyên tắc chống rò rỉ phòng thu (Piece-Wise Invariant).
+- Tuân thủ nguyên tắc chống rò rỉ phòng thu (Stratified Piece-Wise Invariant).
 - Xuất checkpoint musicgen_vn_lora.pt (dung lượng ~18.9 MB).
 """
 
 from __future__ import annotations
 
 import argparse
+from collections import defaultdict
 import json
 import math
 import os
@@ -30,7 +31,6 @@ from torch.optim.lr_scheduler import CosineAnnealingLR
 from transformers import AutoProcessor, MusicgenForConditionalGeneration
 from peft import LoraConfig, get_peft_model
 
-# Cấu hình mã hóa hiển thị UTF-8 trên Windows console
 if hasattr(sys.stdout, "reconfigure"):
     try:
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -53,6 +53,55 @@ def set_seed(seed: int = 42) -> None:
         torch.cuda.manual_seed_all(seed)
         torch.backends.cudnn.deterministic = True
         torch.backends.cudnn.benchmark = False
+
+
+def split_records_piece_wise_invariant(
+    all_records: List[Dict],
+    val_ratio: float = 0.15,
+    seed: int = 42
+) -> Tuple[List[Dict], List[Dict]]:
+    """Phân chia tập Train/Val chống rò rỉ âm thanh (Piece-Wise Invariant), phân tầng theo từng nhạc cụ.
+    
+    - Nếu nhạc cụ có >= 3 sources: chia theo source_id độc lập.
+    - Nếu nhạc cụ chỉ có 1-2 video dài (như YouTube): chia theo khối thời gian liên tục 
+      (85% đầu Train, 15% cuối Val) với vùng đệm 1 clip để triệt tiêu rò rỉ gối đầu 2 giây.
+    """
+    random.seed(seed)
+    train_records = []
+    val_records = []
+
+    records_by_inst = defaultdict(list)
+    for r in all_records:
+        records_by_inst[r["instrument_id"]].append(r)
+
+    for inst_id, recs in records_by_inst.items():
+        sources = sorted(list(set(r["source_id"] for r in recs)))
+        if len(sources) >= 3:
+            random.shuffle(sources)
+            val_count = max(1, int(len(sources) * val_ratio))
+            val_srcs = set(sources[:val_count])
+            train_srcs = set(sources[val_count:])
+            for r in recs:
+                if r["source_id"] in val_srcs:
+                    val_records.append(r)
+                else:
+                    train_records.append(r)
+        else:
+            # Nhạc cụ ít nguồn: Chia theo khối thời gian liên tục từng nguồn
+            for src in sources:
+                src_recs = sorted([r for r in recs if r["source_id"] == src], key=lambda x: x["id"])
+                n = len(src_recs)
+                if n <= 2:
+                    train_records.extend(src_recs)
+                    continue
+                cutoff = int(n * (1.0 - val_ratio))
+                # Bỏ 1 clip đệm ngay biên giới để đảm bảo không rò rỉ âm thanh do gối đầu 2 giây
+                train_part = src_recs[: max(1, cutoff - 1)]
+                val_part = src_recs[cutoff:]
+                train_records.extend(train_part)
+                val_records.extend(val_part)
+
+    return train_records, val_records
 
 
 def load_dataset_records(data_dir: Path) -> Tuple[List[Dict], List[Dict]]:
@@ -82,22 +131,16 @@ def load_dataset_records(data_dir: Path) -> Tuple[List[Dict], List[Dict]]:
             
     if not all_records:
         raise ValueError(f"Không tìm thấy bản ghi metadata.json hợp lệ nào trong {data_dir}")
-        
+
+    train_records, val_records = split_records_piece_wise_invariant(all_records, val_ratio=0.15)
+    
     unique_sources = sorted(list(set(r["source_id"] for r in all_records)))
-    random.seed(42)
-    random.shuffle(unique_sources)
-    
-    val_cutoff = max(1, int(len(unique_sources) * 0.15))
-    val_sources = set(unique_sources[:val_cutoff])
-    train_sources = set(unique_sources[val_cutoff:])
-    
-    train_records = [r for r in all_records if r["source_id"] in train_sources]
-    val_records = [r for r in all_records if r["source_id"] in val_sources]
-    
+    instruments = sorted(list(set(r["instrument_id"] for r in all_records)))
     print(f"[*] Tổng số clip 4s hợp lệ      : {len(all_records)}")
+    print(f"[*] Các nhạc cụ nhận diện      : {', '.join(instruments)}")
     print(f"[*] Số nguồn thu âm độc lập    : {len(unique_sources)}")
-    print(f"[*] Tập Huấn luyện (Train)     : {len(train_records)} clips ({len(train_sources)} sources)")
-    print(f"[*] Tập Đánh giá (Val)         : {len(val_records)} clips ({len(val_sources)} sources)")
+    print(f"[*] Tập Huấn luyện (Train)     : {len(train_records)} clips")
+    print(f"[*] Tập Đánh giá (Val)         : {len(val_records)} clips")
     return train_records, val_records
 
 
@@ -107,17 +150,11 @@ def extract_batch_features(
     processor: AutoProcessor,
     device: torch.device,
     target_sr: int = 32000,
-) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+) -> Tuple[Dict[str, torch.Tensor], torch.Tensor, torch.Tensor]:
     """Mã hóa text qua T5 và audio qua EnCodec cho một mini-batch."""
     prompts = [r["prompt_vi"] if r.get("prompt_vi") else r["prompt_en"] for r in batch]
     text_inputs = processor(text=prompts, padding=True, return_tensors="pt").to(device)
     
-    with torch.no_grad():
-        encoder_hidden_states = model.text_encoder(
-            text_inputs.input_ids,
-            attention_mask=text_inputs.attention_mask
-        ).last_hidden_state
-        
     audio_list = []
     target_samples = int(target_sr * 4.0)
     for r in batch:
@@ -146,7 +183,7 @@ def extract_batch_features(
     decoder_input_ids = codes.reshape(bsz * num_codebooks, seq_len)
     labels = codes.permute(0, 2, 1) # (B, seq_len, num_codebooks)
     
-    return decoder_input_ids, encoder_hidden_states, labels, text_inputs.attention_mask
+    return text_inputs, decoder_input_ids, labels
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -234,16 +271,16 @@ def main(argv: list[str] | None = None) -> int:
             if not batch:
                 continue
 
-            decoder_input_ids, encoder_hidden_states, labels, attention_mask = extract_batch_features(
+            text_inputs, decoder_input_ids, labels = extract_batch_features(
                 batch, model, processor, device
             )
 
             with torch.set_grad_enabled(is_train):
                 with torch.cuda.amp.autocast(enabled=(device.type == "cuda")):
-                    outputs = model.decoder(
-                        input_ids=decoder_input_ids,
-                        encoder_hidden_states=encoder_hidden_states,
-                        encoder_attention_mask=attention_mask,
+                    outputs = model(
+                        input_ids=text_inputs.input_ids,
+                        attention_mask=text_inputs.attention_mask,
+                        decoder_input_ids=decoder_input_ids,
                         labels=labels
                     )
                     loss = outputs.loss
@@ -284,7 +321,7 @@ def main(argv: list[str] | None = None) -> int:
         is_best = val_loss < best_val_loss
         if is_best:
             best_val_loss = val_loss
-            # Lưu adapter theo chuẩn Hugging Face
+            # Lưu adapter theo chuẩn Hugging Face PEFT
             model.decoder.save_pretrained(args.output_dir)
             # Lưu file checkpoint độc lập mục tiêu 18.9 MB
             lora_state = {k: v.cpu() for k, v in model.decoder.state_dict().items() if "lora_" in k}
@@ -311,4 +348,3 @@ def main(argv: list[str] | None = None) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
-

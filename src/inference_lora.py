@@ -5,6 +5,7 @@ Nhiệm vụ Tuần 4 (03/11 – 09/11):
 - Nạp trọng số LoRA Adapter từ checkpoints/musicgen_vn_lora/
 - Tích hợp Classifier-Free Guidance (CFG gamma = 3.5), Top-p = 0.92, Temperature = 0.85.
 - Sinh file WAV 4 giây mono 32kHz cho Đàn Bầu, Đàn Tranh, Sáo Trúc.
+- Hỗ trợ so sánh trực tiếp với Baseline Zero-shot (--compare-zero-shot).
 """
 
 from __future__ import annotations
@@ -38,17 +39,17 @@ PROJECT_DIR = Path(__file__).resolve().parents[1]
 
 DEFAULT_PROMPTS = [
     {
-        "id": "dan_bau_lora",
+        "id": "dan_bau_sample",
         "instrument": "Đàn Bầu",
         "prompt": "Tiếng đàn bầu Việt Nam da diết, nốt uốn cần ngân nga truyền thống, phong cách cổ truyền."
     },
     {
-        "id": "dan_tranh_lora",
+        "id": "dan_tranh_sample",
         "instrument": "Đàn Tranh",
         "prompt": "Tiếng đàn tranh Việt Nam gảy thánh thót, vuốt dây trong trẻo, giai điệu ngũ cung mượt mà."
     },
     {
-        "id": "sao_truc_lora",
+        "id": "sao_truc_sample",
         "instrument": "Sáo Trúc",
         "prompt": "Tiếng sáo trúc Việt Nam thổi giai điệu quê hương mộc mạc, ngân vang tiếng xì hơi tự nhiên."
     }
@@ -69,9 +70,8 @@ def load_model_with_lora(
         torch_dtype=torch.float16 if device.type == "cuda" else torch.float32
     )
 
-    # Nạp LoRA Adapter vào decoder
     if (checkpoint_dir / "adapter_config.json").exists():
-        print(f"[*] Nạp LoRA Adapter từ PEFT config: {checkpoint_dir}")
+        print(f"[*] Nạp LoRA Adapter từ thư mục PEFT: {checkpoint_dir}")
         model.decoder = PeftModel.from_pretrained(model.decoder, checkpoint_dir)
     elif pt_file and pt_file.exists():
         print(f"[*] Nạp LoRA Adapter từ file state_dict: {pt_file}")
@@ -143,6 +143,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--temperature", type=float, default=0.85, help="Nhiệt độ lấy mẫu (mặc định: 0.85).")
     parser.add_argument("--top-p", type=float, default=0.92, help="Top-p Nucleus Sampling (mặc định: 0.92).")
     parser.add_argument("--duration", type=float, default=4.0, help="Thời lượng âm thanh (giây, mặc định: 4.0).")
+    parser.add_argument("--compare-zero-shot", action="store_true", help="Sinh thêm mẫu từ mô hình gốc Base để so sánh đối chuẩn.")
     args = parser.parse_args(argv)
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -177,6 +178,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"\n[{idx}/{len(prompts_to_run)}] Nhạc cụ: {inst} | Tag: {tag}")
         print(f"    Prompt: \"{prompt_text}\"")
 
+        # 1. Sinh âm thanh với LoRA Adapter
         t0 = time.time()
         audio, sr = generate_audio(
             model=model,
@@ -191,9 +193,28 @@ def main(argv: list[str] | None = None) -> int:
         elapsed = time.time() - t0
         rtf = elapsed / args.duration
 
-        out_path = args.output_dir / f"{tag}.wav"
+        out_path = args.output_dir / f"{tag}_lora.wav"
         sf.write(out_path, audio, sr)
-        print(f"    -> Đã xuất: {out_path} ({elapsed:.2f}s | RTF: {rtf:.2f})")
+        print(f"    -> [LoRA] Đã xuất: {out_path} ({elapsed:.2f}s | RTF: {rtf:.2f})")
+
+        # 2. Sinh âm thanh Baseline Zero-shot để so sánh (nếu được yêu cầu)
+        if args.compare_zero_shot and hasattr(model.decoder, "disable_adapter_layers"):
+            with model.decoder.disable_adapter_layers():
+                t0_base = time.time()
+                audio_base, _ = generate_audio(
+                    model=model,
+                    processor=processor,
+                    prompt=prompt_text,
+                    device=device,
+                    duration_s=args.duration,
+                    guidance_scale=args.guidance_scale,
+                    temperature=args.temperature,
+                    top_p=args.top_p
+                )
+                base_elapsed = time.time() - t0_base
+                base_out_path = args.output_dir / f"{tag}_base_zeroshot.wav"
+                sf.write(base_out_path, audio_base, sr)
+                print(f"    -> [Base] Đã xuất: {base_out_path} ({base_elapsed:.2f}s | Đối chuẩn)")
 
     print("\n" + "=" * 70)
     print(f"[*] Hoàn tất suy luận. Các file WAV được lưu tại: {args.output_dir}")
@@ -203,4 +224,3 @@ def main(argv: list[str] | None = None) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
-

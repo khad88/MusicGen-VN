@@ -1,14 +1,17 @@
-"""Kiểm tra cấu hình LoRA, nguyên tắc Piece-Wise Invariant và quá trình forward/backward."""
+"""Kiểm tra cấu hình LoRA, nguyên tắc Stratified Piece-Wise Invariant và forward/backward."""
 
 import json
 from pathlib import Path
-import tempfile
+import sys
 import unittest
 
 import torch
 from peft import LoraConfig, get_peft_model
 from transformers import MusicgenDecoderConfig
 from transformers.models.musicgen.modeling_musicgen import MusicgenDecoder, MusicgenForCausalLM
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+from train_lora import split_records_piece_wise_invariant
 
 
 class LoraTrainingTest(unittest.TestCase):
@@ -27,23 +30,46 @@ class LoraTrainingTest(unittest.TestCase):
         trainable = sum(p.numel() for p in peft_dec.parameters() if p.requires_grad)
         self.assertEqual(trainable, 4_718_592)
 
-    def test_piece_wise_invariant_splitting(self):
-        """Kiểm tra nguyên tắc bất biến không rò rỉ dữ liệu cùng nguồn."""
+    def test_stratified_piece_wise_invariant_few_sources(self):
+        """Kiểm tra phân chia theo khối thời gian liên tục khi chỉ có 1 video mỗi nhạc cụ."""
+        records = []
+        # Giả lập 2 nhạc cụ, mỗi nhạc cụ có đúng 1 video dài (như tình trạng hiện tại)
+        for i in range(100):
+            records.append({
+                "id": f"dan_bau_{i:04d}",
+                "source_id": "video_dan_bau_1",
+                "instrument_id": "dan_bau",
+            })
+        for i in range(100):
+            records.append({
+                "id": f"dan_tranh_{i:04d}",
+                "source_id": "video_dan_tranh_1",
+                "instrument_id": "dan_tranh",
+            })
+
+        train_recs, val_recs = split_records_piece_wise_invariant(records, val_ratio=0.15)
+
+        # Cả 2 nhạc cụ PHẢI có mặt ở cả Train và Val!
+        train_insts = set(r["instrument_id"] for r in train_recs)
+        val_insts = set(r["instrument_id"] for r in val_recs)
+        self.assertEqual(train_insts, {"dan_bau", "dan_tranh"})
+        self.assertEqual(val_insts, {"dan_bau", "dan_tranh"})
+
+        # Đảm bảo tính liên tục (không bị xáo trộn đan xen)
+        dan_bau_train_ids = [int(r["id"].split("_")[-1]) for r in train_recs if r["instrument_id"] == "dan_bau"]
+        dan_bau_val_ids = [int(r["id"].split("_")[-1]) for r in val_recs if r["instrument_id"] == "dan_bau"]
+        self.assertLess(max(dan_bau_train_ids), min(dan_bau_val_ids))
+
+    def test_stratified_piece_wise_invariant_many_sources(self):
+        """Kiểm tra phân chia theo source_id khi có nhiều bản thu độc lập."""
         records = [
-            {"id": f"clip_{i}", "source_id": f"track_{i // 5}", "wav_path": f"dummy_{i}.wav"}
+            {"id": f"clip_{i}", "source_id": f"track_{i // 5}", "instrument_id": "sao_truc"}
             for i in range(30)
         ]
-        unique_sources = sorted(list(set(r["source_id"] for r in records)))
-        val_cutoff = max(1, int(len(unique_sources) * 0.2))
-        val_sources = set(unique_sources[:val_cutoff])
-        train_sources = set(unique_sources[val_cutoff:])
-
-        # Đảm bảo không có source_id nào giao nhau giữa 2 tập
-        self.assertEqual(len(val_sources.intersection(train_sources)), 0)
-
-        train_records = [r for r in records if r["source_id"] in train_sources]
-        val_records = [r for r in records if r["source_id"] in val_sources]
-        self.assertEqual(len(train_records) + len(val_records), len(records))
+        train_recs, val_recs = split_records_piece_wise_invariant(records, val_ratio=0.2)
+        train_srcs = set(r["source_id"] for r in train_recs)
+        val_srcs = set(r["source_id"] for r in val_recs)
+        self.assertEqual(len(train_srcs.intersection(val_srcs)), 0)
 
     def test_causal_lm_forward_loss_and_backward(self):
         """Kiểm tra tính loss đa tầng RVQ và lan truyền ngược gradient trên LoRA."""
@@ -70,11 +96,9 @@ class LoraTrainingTest(unittest.TestCase):
         self.assertTrue(torch.isfinite(out.loss))
 
         out.loss.backward()
-        # Đảm bảo các tham số LoRA nhận gradient
         grads = [p.grad for p in lm.parameters() if p.requires_grad]
         self.assertTrue(all(g is not None for g in grads))
 
 
 if __name__ == "__main__":
     unittest.main()
-
