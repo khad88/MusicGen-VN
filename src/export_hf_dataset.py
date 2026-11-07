@@ -63,6 +63,8 @@ def export_audiofolder(inputs: list[Path], output: Path) -> dict:
                 raise ValueError(f"Đoạn nguồn bị lặp giữa các bộ dữ liệu: {clip_id}")
             windows.add(window)
             split = record.get("split", "train")
+            if split == "unassigned":
+                raise ValueError(f"Nguồn {source_id} chưa phân tập. Xác nhận chia tập trước khi export.")
             split = "validation" if split == "val" else split
             if split not in {"train", "validation", "test"}:
                 raise ValueError(f"Split không hợp lệ: {clip_id}")

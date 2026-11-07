@@ -1,0 +1,127 @@
+"""Chia toàn bộ bản thu; đề xuất chỉ đọc, xác nhận mới cập nhật metadata."""
+from collections import Counter
+from datetime import datetime, timezone
+import hashlib
+import json
+import math
+from pathlib import Path
+from uuid import uuid4
+
+from preprocess.dataset_writer import atomic_write, render_metadata_files
+
+SPLITS = ("train", "val", "test")
+OPTIONS = ("unassigned", *SPLITS)
+
+
+def snapshot(directories):
+    documents, versions, groups = {}, {}, {}
+    for directory in sorted(set(Path(p).resolve() for p in directories)):
+        raw = (directory / "metadata.json").read_bytes()
+        versions[str(directory)] = hashlib.sha256(raw).hexdigest()
+        metadata = json.loads(raw)
+        documents[directory] = metadata
+        for record in metadata["records"]:
+            source = Path(record["source_file"]).stem
+            if not source:
+                raise ValueError("Thiếu mã nguồn bản thu.")
+            group = groups.setdefault(source, {"source": source, "clips": 0, "total": 0,
+                                               "splits": set(), "instruments": set()})
+            split = record.get("split", "train")
+            group["splits"].add("val" if split == "validation" else split)
+            group["instruments"].add(record.get("instrument_id", "unknown"))
+            group["total"] += 1
+            group["clips"] += int(record.get("review_status") == "approved" and record.get("caption_status") == "reviewed")
+    rows = []
+    for source, group in sorted(groups.items()):
+        splits = group.pop("splits")
+        group["split"] = next(iter(splits)) if len(splits) == 1 else "conflict"
+        group["instruments"] = ", ".join(sorted(group["instruments"]))
+        rows.append(group)
+    return rows, versions, documents
+
+
+def propose(groups, ratios=(80, 10, 10), preserve=False):
+    if len(ratios) != 3 or any(not math.isfinite(v) or v < 0 for v in ratios) or sum(ratios) <= 0:
+        raise ValueError("Tỷ lệ cần không âm và có tổng lớn hơn 0.")
+    total = sum(g["clips"] for g in groups)
+    if not total:
+        raise ValueError("Hãy lưu kết quả nghe duyệt trước khi đề xuất chia tập.")
+    targets = {s: total * r / sum(ratios) for s, r in zip(SPLITS, ratios)}
+    active = [s for s in SPLITS if targets[s] > 0]
+    result, counts, sources = {}, Counter(), Counter()
+    remaining = []
+    for group in groups:
+        if preserve and group["split"] in SPLITS:
+            result[group["source"]] = group["split"]
+            counts[group["split"]] += group["clips"]
+            sources[group["split"]] += int(group["clips"] > 0)
+        elif group["clips"]:
+            remaining.append(group)
+        else:
+            result[group["source"]] = "unassigned"
+    remaining.sort(key=lambda g: (-g["clips"], g["source"]))
+    for index, group in enumerate(remaining):
+        empty = [s for s in active if not sources[s]]
+        # Khi đủ nguồn, dành ít nhất một bản thu đã duyệt cho mỗi tập yêu cầu.
+        choices = empty if len(remaining) - index == len(empty) else active
+        def error(split):
+            return sum((counts[s] + (group["clips"] if s == split else 0) - targets[s]) ** 2 for s in SPLITS)
+        split = min(choices, key=error)
+        result[group["source"]] = split
+        counts[split] += group["clips"]
+        sources[split] += 1
+    return result
+
+
+def statistics(groups, assignments=None):
+    total = sum(g["clips"] for g in groups)
+    result = []
+    for split in (*OPTIONS, "conflict"):
+        selected = [g for g in groups if (assignments or {}).get(g["source"], g["split"]) == split]
+        clips = sum(g["clips"] for g in selected)
+        if selected or split in SPLITS:
+            result.append({"Tập": split, "Số nguồn": len(selected), "Clip đã duyệt": clips,
+                           "Tỷ lệ (%)": round(100 * clips / total, 2) if total else 0})
+    return result
+
+
+def apply_assignments(directories, assignments, expected_versions):
+    groups, versions, documents = snapshot(directories)
+    if versions != expected_versions:
+        raise ValueError("Dữ liệu đã thay đổi. Hãy tạo lại bản xem trước.")
+    if set(assignments) != {g["source"] for g in groups} or any(s not in OPTIONS for s in assignments.values()):
+        raise ValueError("Mỗi nguồn phải có đúng một tập hợp lệ.")
+    changes = {}
+    for directory, metadata in documents.items():
+        changed = False
+        for record in metadata["records"]:
+            split = assignments[Path(record["source_file"]).stem]
+            changed |= record.get("split") != split
+            record["split"] = split
+        if changed:
+            metadata["split_counts"] = dict(Counter(r["split"] for r in metadata["records"]))
+            metadata["split_updated_at"] = datetime.now(timezone.utc).isoformat()
+            # Không ghi review.csv: giữ cả chỉnh sửa CSV chưa áp dụng của người dùng.
+            texts = render_metadata_files(metadata)
+            for name in ("metadata.json", "metadata.csv"):
+                changes[directory / name] = texts[name]
+    originals = {p: p.read_bytes() if p.exists() else None for p in changes}
+    backup_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S") + "_split_" + uuid4().hex[:8]
+    for path, original in originals.items():
+        if original is not None:
+            backup = path.parent / "review_backups" / backup_id / path.name
+            backup.parent.mkdir(parents=True, exist_ok=True)
+            backup.write_bytes(original)
+    written = []
+    try:
+        for path, text in changes.items():
+            atomic_write(path, text)
+            written.append(path)
+    except OSError:
+        for path in reversed(written):
+            if originals[path] is None:
+                path.unlink(missing_ok=True)
+            else:
+                atomic_write(path, originals[path].decode("utf-8"))
+        raise
+    return len({p.parent for p in changes})
