@@ -13,3 +13,5 @@ numpy
 imageio-ffmpeg>=0.5.0
 yt-dlp[default]
 huggingface_hub>=0.34
+# Bản này khởi động được trên Python hiện tại đang thiếu hashlib.blake2b.
+streamlit==1.56.0
