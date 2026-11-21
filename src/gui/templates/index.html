@@ -3,989 +3,29 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>MusicGen-VN Studio — Sinh Âm Nhạc Dân Tộc Việt Nam (LoRA)</title>
-  
-  <!-- Google Fonts: Plus Jakarta Sans, Inter, JetBrains Mono -->
+  <title>MusicGen-VN Studio — Hệ Thống Sinh Âm Nhạc Dân Tộc Việt Nam</title>
+
+  <!-- Google Typography: Plus Jakarta Sans (Brand/Titles), Inter (Interface), JetBrains Mono (Telemetry) -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
 
-  <!-- Lucide Icons CDN -->
+  <!-- External Visual Libraries -->
   <script src="https://unpkg.com/lucide@latest"></script>
-
-  <!-- WaveSurfer.js v7 CDN for dynamic waveform scrubbing -->
   <script src="https://unpkg.com/wavesurfer.js@7"></script>
 
-  <style>
-    /* =========================================================
-       CSS Tokens & Theme Variables
-    ========================================================= */
-    *, *::before, *::after {
-      box-sizing: border-box;
-      margin: 0;
-      padding: 0;
-    }
-
-    /* Dark Mode Theme (Default) */
-    :root, [data-theme="dark"] {
-      --bg-base:        #090b10;
-      --bg-surface:     #111522;
-      --bg-card:        #161b2c;
-      --bg-card-hover:  #1c2238;
-      --bg-input:       #0c0f18;
-      --bg-badge:       #1e2538;
-      
-      --border-subtle:  #1f263d;
-      --border-strong:  #2d3756;
-      --border-accent:  #6366f1;
-
-      --accent-primary: #6366f1;
-      --accent-hover:   #7c3aed;
-      --accent-glow:    rgba(99, 102, 241, 0.24);
-      --accent-subtle:  rgba(99, 102, 241, 0.14);
-
-      --text-main:      #f8fafc;
-      --text-muted:     #94a3b8;
-      --text-dim:       #64748b;
-      --text-accent:    #a5b4fc;
-
-      --status-success: #10b981;
-      --status-warning: #f59e0b;
-      --status-error:   #ef4444;
-
-      --shadow-soft:    0 10px 32px rgba(0, 0, 0, 0.45);
-      --shadow-card:    0 4px 18px rgba(0, 0, 0, 0.35);
-      --header-bg:      rgba(9, 11, 16, 0.85);
-
-      --waveform-color: #3730a3;
-      --waveform-prog:  #818cf8;
-      --waveform-curs:  #c084fc;
-    }
-
-    /* Light Mode Theme */
-    [data-theme="light"] {
-      --bg-base:        #f8fafc;
-      --bg-surface:     #ffffff;
-      --bg-card:        #ffffff;
-      --bg-card-hover:  #f1f5f9;
-      --bg-input:       #f8fafc;
-      --bg-badge:       #eef2ff;
-      
-      --border-subtle:  #e2e8f0;
-      --border-strong:  #cbd5e1;
-      --border-accent:  #6366f1;
-
-      --accent-primary: #6366f1;
-      --accent-hover:   #4f46e5;
-      --accent-glow:    rgba(99, 102, 241, 0.16);
-      --accent-subtle:  rgba(99, 102, 241, 0.08);
-
-      --text-main:      #0f172a;
-      --text-muted:     #475569;
-      --text-dim:       #94a3b8;
-      --text-accent:    #4f46e5;
-
-      --status-success: #059669;
-      --status-warning: #d97706;
-      --status-error:   #dc2626;
-
-      --shadow-soft:    0 10px 30px rgba(0, 0, 0, 0.06);
-      --shadow-card:    0 2px 12px rgba(0, 0, 0, 0.04);
-      --header-bg:      rgba(255, 255, 255, 0.88);
-
-      --waveform-color: #cbd5e1;
-      --waveform-prog:  #6366f1;
-      --waveform-curs:  #4f46e5;
-    }
-
-    html, body {
-      min-height: 100vh;
-      background-color: var(--bg-base);
-      color: var(--text-main);
-      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
-      font-size: 14px;
-      line-height: 1.55;
-      -webkit-font-smoothing: antialiased;
-      transition: background-color 0.25s ease, color 0.25s ease;
-    }
-
-    /* =========================================================
-       Layout
-    ========================================================= */
-    .layout-wrapper {
-      display: flex;
-      flex-direction: column;
-      min-height: 100vh;
-    }
-
-    /* Navigation Header */
-    .site-header {
-      border-bottom: 1px solid var(--border-subtle);
-      background: var(--header-bg);
-      backdrop-filter: blur(14px);
-      -webkit-backdrop-filter: blur(14px);
-      position: sticky;
-      top: 0;
-      z-index: 50;
-      transition: background-color 0.25s ease, border-color 0.25s ease;
-    }
-
-    .header-content {
-      max-width: 1360px;
-      margin: 0 auto;
-      padding: 0 24px;
-      height: 66px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-    }
-
-    .brand-group {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      text-decoration: none;
-    }
-
-    .brand-icon {
-      width: 36px;
-      height: 36px;
-      background: linear-gradient(135deg, var(--accent-primary), var(--accent-hover));
-      border-radius: 8px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      color: #fff;
-      box-shadow: 0 4px 12px var(--accent-glow);
-    }
-
-    .brand-icon svg { width: 19px; height: 19px; }
-
-    .brand-text {
-      font-family: 'Plus Jakarta Sans', sans-serif;
-      font-size: 17px;
-      font-weight: 800;
-      color: var(--text-main);
-      letter-spacing: -0.4px;
-    }
-
-    .brand-text span {
-      background: linear-gradient(90deg, #818cf8, #c084fc);
-      -webkit-background-clip: text;
-      -webkit-text-fill-color: transparent;
-    }
-
-    .header-actions {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-    }
-
-    .header-tags {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-    }
-
-    @media (max-width: 768px) {
-      .header-tags { display: none; }
-    }
-
-    .tag-badge {
-      font-family: 'JetBrains Mono', monospace;
-      font-size: 11px;
-      padding: 4px 11px;
-      border-radius: 999px;
-      background: var(--bg-badge);
-      border: 1px solid var(--border-subtle);
-      color: var(--text-muted);
-      transition: all 0.2s ease;
-    }
-
-    .tag-badge.active {
-      background: var(--accent-subtle);
-      border-color: rgba(99, 102, 241, 0.35);
-      color: var(--text-accent);
-      font-weight: 500;
-    }
-
-    /* Theme Toggle Button */
-    .theme-toggle-btn {
-      background: var(--bg-badge);
-      border: 1px solid var(--border-subtle);
-      color: var(--text-main);
-      width: 38px;
-      height: 38px;
-      border-radius: 10px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      cursor: pointer;
-      transition: all 0.2s ease;
-    }
-
-    .theme-toggle-btn:hover {
-      background: var(--bg-card-hover);
-      border-color: var(--border-strong);
-      transform: translateY(-1px);
-    }
-
-    .theme-toggle-btn svg {
-      width: 18px;
-      height: 18px;
-      transition: transform 0.3s ease;
-    }
-
-    /* Icon display logic based on theme */
-    [data-theme="dark"] .icon-sun { display: block; }
-    [data-theme="dark"] .icon-moon { display: none; }
-    [data-theme="light"] .icon-sun { display: none; }
-    [data-theme="light"] .icon-moon { display: block; }
-
-    /* Main Grid */
-    .main-container {
-      max-width: 1360px;
-      margin: 0 auto;
-      padding: 28px 24px;
-      width: 100%;
-      flex: 1;
-      display: grid;
-      grid-template-columns: 460px 1fr;
-      gap: 28px;
-      align-items: start;
-    }
-
-    @media (max-width: 1024px) {
-      .main-container {
-        grid-template-columns: 1fr;
-        padding: 20px 16px;
-      }
-    }
-
-    /* =========================================================
-       Card Component
-    ========================================================= */
-    .studio-card {
-      background: var(--bg-surface);
-      border: 1px solid var(--border-subtle);
-      border-radius: 16px;
-      padding: 24px;
-      box-shadow: var(--shadow-soft);
-      transition: background-color 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease;
-    }
-
-    .card-header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      margin-bottom: 20px;
-      padding-bottom: 14px;
-      border-bottom: 1px solid var(--border-subtle);
-    }
-
-    .card-title {
-      font-family: 'Plus Jakarta Sans', sans-serif;
-      font-size: 15px;
-      font-weight: 700;
-      color: var(--text-main);
-      display: flex;
-      align-items: center;
-      gap: 8px;
-    }
-
-    .card-title svg {
-      width: 18px;
-      height: 18px;
-      color: var(--accent-primary);
-    }
-
-    /* =========================================================
-       Form Controls (Left Panel)
-    ========================================================= */
-    .form-group {
-      margin-bottom: 18px;
-    }
-
-    .form-group:last-child {
-      margin-bottom: 0;
-    }
-
-    .form-label {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      font-size: 12px;
-      font-weight: 600;
-      text-transform: uppercase;
-      letter-spacing: 0.5px;
-      color: var(--text-muted);
-      margin-bottom: 8px;
-    }
-
-    .form-label span.value-badge {
-      font-family: 'JetBrains Mono', monospace;
-      font-size: 11px;
-      color: var(--text-accent);
-      background: var(--accent-subtle);
-      padding: 2px 7px;
-      border-radius: 4px;
-      text-transform: none;
-    }
-
-    /* Mode Segmented Controls */
-    .segmented-control {
-      display: grid;
-      grid-template-columns: 1fr 1fr 1fr;
-      gap: 6px;
-      background: var(--bg-input);
-      padding: 4px;
-      border-radius: 10px;
-      border: 1px solid var(--border-subtle);
-      margin-bottom: 20px;
-    }
-
-    .seg-btn {
-      background: transparent;
-      border: none;
-      color: var(--text-muted);
-      padding: 8px 10px;
-      font-size: 12px;
-      font-weight: 600;
-      border-radius: 6px;
-      cursor: pointer;
-      transition: all 0.18s ease;
-      white-space: nowrap;
-      text-align: center;
-    }
-
-    .seg-btn:hover {
-      color: var(--text-main);
-    }
-
-    .seg-btn.active {
-      background: var(--bg-card);
-      color: var(--text-main);
-      border: 1px solid var(--border-strong);
-      box-shadow: 0 2px 8px rgba(0,0,0,0.15);
-    }
-
-    /* Textarea & Selects */
-    textarea.studio-input {
-      width: 100%;
-      background: var(--bg-input);
-      border: 1px solid var(--border-subtle);
-      border-radius: 10px;
-      color: var(--text-main);
-      padding: 12px 14px;
-      font-family: inherit;
-      font-size: 13.5px;
-      line-height: 1.5;
-      resize: vertical;
-      min-height: 86px;
-      outline: none;
-      transition: border-color 0.18s ease, box-shadow 0.18s ease, background-color 0.25s ease;
-    }
-
-    textarea.studio-input:focus {
-      border-color: var(--border-accent);
-      box-shadow: 0 0 0 3px var(--accent-glow);
-    }
-
-    .form-row-2col {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 12px;
-    }
-
-    .select-wrap {
-      position: relative;
-    }
-
-    select.studio-select {
-      width: 100%;
-      background: var(--bg-input);
-      border: 1px solid var(--border-subtle);
-      border-radius: 10px;
-      color: var(--text-main);
-      padding: 10px 14px;
-      font-family: inherit;
-      font-size: 13px;
-      appearance: none;
-      outline: none;
-      cursor: pointer;
-      transition: border-color 0.18s ease, background-color 0.25s ease;
-    }
-
-    select.studio-select:focus {
-      border-color: var(--border-accent);
-    }
-
-    .select-wrap::after {
-      content: "";
-      position: absolute;
-      right: 14px;
-      top: 50%;
-      transform: translateY(-50%);
-      width: 0;
-      height: 0;
-      border-left: 4px solid transparent;
-      border-right: 4px solid transparent;
-      border-top: 5px solid var(--text-dim);
-      pointer-events: none;
-    }
-
-    /* Range Sliders */
-    input[type="range"].studio-slider {
-      width: 100%;
-      height: 5px;
-      appearance: none;
-      background: var(--border-subtle);
-      border-radius: 999px;
-      outline: none;
-      cursor: pointer;
-    }
-
-    input[type="range"].studio-slider::-webkit-slider-thumb {
-      appearance: none;
-      width: 16px;
-      height: 16px;
-      border-radius: 50%;
-      background: #fff;
-      border: 2px solid var(--accent-primary);
-      box-shadow: 0 2px 6px rgba(0,0,0,0.3);
-      cursor: grab;
-      transition: transform 0.15s ease;
-    }
-
-    input[type="range"].studio-slider::-webkit-slider-thumb:active {
-      transform: scale(1.25);
-      cursor: grabbing;
-    }
-
-    /* Generate Button */
-    .btn-submit {
-      width: 100%;
-      background: linear-gradient(135deg, var(--accent-primary), var(--accent-hover));
-      border: none;
-      border-radius: 10px;
-      color: #fff;
-      font-family: 'Plus Jakarta Sans', sans-serif;
-      font-size: 14.5px;
-      font-weight: 700;
-      padding: 14px 20px;
-      cursor: pointer;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 10px;
-      margin-top: 22px;
-      transition: opacity 0.18s ease, transform 0.15s ease, box-shadow 0.18s ease;
-      box-shadow: 0 4px 18px var(--accent-glow);
-    }
-
-    .btn-submit:hover:not(:disabled) {
-      opacity: 0.94;
-      transform: translateY(-1px);
-      box-shadow: 0 6px 24px var(--accent-glow);
-    }
-
-    .btn-submit:active:not(:disabled) {
-      transform: translateY(0);
-    }
-
-    .btn-submit:disabled {
-      opacity: 0.65;
-      cursor: not-allowed;
-    }
-
-    /* Presets Section */
-    .presets-wrap {
-      margin-top: 24px;
-      padding-top: 20px;
-      border-top: 1px solid var(--border-subtle);
-    }
-
-    .presets-title {
-      font-size: 11.5px;
-      font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: 0.6px;
-      color: var(--text-dim);
-      margin-bottom: 12px;
-      display: flex;
-      align-items: center;
-      gap: 6px;
-    }
-
-    .preset-list {
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-    }
-
-    .preset-item {
-      background: var(--bg-card);
-      border: 1px solid var(--border-subtle);
-      border-radius: 10px;
-      padding: 10px 14px;
-      cursor: pointer;
-      transition: all 0.18s ease;
-      text-align: left;
-    }
-
-    .preset-item:hover {
-      background: var(--bg-card-hover);
-      border-color: rgba(99, 102, 241, 0.4);
-      transform: translateX(3px);
-    }
-
-    .preset-item-header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      margin-bottom: 3px;
-    }
-
-    .preset-item-name {
-      font-size: 13px;
-      font-weight: 600;
-      color: var(--text-main);
-    }
-
-    .preset-item-tag {
-      font-family: 'JetBrains Mono', monospace;
-      font-size: 10.5px;
-      color: var(--text-accent);
-      background: var(--accent-subtle);
-      padding: 1px 6px;
-      border-radius: 4px;
-    }
-
-    .preset-item-desc {
-      font-size: 11.5px;
-      color: var(--text-muted);
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-
-    /* =========================================================
-       Output Viewport (Right Panel)
-    ========================================================= */
-    .output-panel {
-      display: flex;
-      flex-direction: column;
-      gap: 20px;
-    }
-
-    /* Empty Placeholder */
-    .state-empty {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      padding: 64px 24px;
-      text-align: center;
-      min-height: 420px;
-    }
-
-    .empty-graphic {
-      width: 60px;
-      height: 60px;
-      border-radius: 50%;
-      background: var(--bg-card);
-      border: 1px dashed var(--border-strong);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      color: var(--text-dim);
-      margin-bottom: 16px;
-    }
-
-    .empty-graphic svg { width: 28px; height: 28px; }
-
-    .empty-headline {
-      font-family: 'Plus Jakarta Sans', sans-serif;
-      font-size: 16px;
-      font-weight: 700;
-      color: var(--text-main);
-      margin-bottom: 6px;
-    }
-
-    .empty-hint {
-      font-size: 13px;
-      color: var(--text-muted);
-      max-width: 340px;
-    }
-
-    /* Loading State */
-    .state-loading {
-      display: none;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      padding: 60px 24px;
-      min-height: 420px;
-      gap: 18px;
-    }
-
-    .spinner-ring {
-      width: 42px;
-      height: 42px;
-      border: 3.5px solid rgba(99, 102, 241, 0.2);
-      border-top-color: var(--accent-primary);
-      border-radius: 50%;
-      animation: spin 0.8s linear infinite;
-    }
-
-    @keyframes spin {
-      to { transform: rotate(360deg); }
-    }
-
-    .loading-step-text {
-      font-size: 13.5px;
-      font-weight: 600;
-      color: var(--text-accent);
-      font-family: 'JetBrains Mono', monospace;
-    }
-
-    /* Active Result State */
-    .state-result {
-      display: none;
-      flex-direction: column;
-      gap: 20px;
-    }
-
-    /* Audio Player Component */
-    .player-card {
-      background: var(--bg-card);
-      border: 1px solid var(--border-subtle);
-      border-radius: 12px;
-      padding: 18px 20px;
-      display: flex;
-      flex-direction: column;
-      gap: 14px;
-      box-shadow: var(--shadow-card);
-      transition: background-color 0.25s ease, border-color 0.25s ease;
-    }
-
-    .player-top-row {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 16px;
-    }
-
-    .player-meta {
-      flex: 1;
-      min-width: 0;
-    }
-
-    .player-title {
-      font-family: 'Plus Jakarta Sans', sans-serif;
-      font-size: 14px;
-      font-weight: 700;
-      color: var(--text-main);
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-
-    .player-subtitle {
-      font-size: 11.5px;
-      color: var(--text-muted);
-      font-family: 'JetBrains Mono', monospace;
-    }
-
-    .player-actions {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-    }
-
-    .btn-icon {
-      background: var(--bg-surface);
-      border: 1px solid var(--border-subtle);
-      color: var(--text-muted);
-      padding: 7px 13px;
-      border-radius: 8px;
-      font-size: 12px;
-      font-weight: 600;
-      cursor: pointer;
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      text-decoration: none;
-      transition: all 0.15s ease;
-    }
-
-    .btn-icon:hover {
-      border-color: var(--accent-primary);
-      color: var(--text-main);
-      background: var(--bg-card-hover);
-    }
-
-    .btn-icon svg { width: 14px; height: 14px; }
-
-    /* WaveSurfer Interactive Waveform Container */
-    .waveform-visualizer-box {
-      background: var(--bg-input);
-      border: 1px solid var(--border-subtle);
-      border-radius: 8px;
-      padding: 12px 14px;
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-    }
-
-    .waveform-canvas-wrap {
-      width: 100%;
-      height: 64px;
-      position: relative;
-    }
-
-    .waveform-controls {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-    }
-
-    .play-pause-btn {
-      width: 36px;
-      height: 36px;
-      border-radius: 50%;
-      background: var(--accent-primary);
-      border: none;
-      color: #fff;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      cursor: pointer;
-      transition: all 0.18s ease;
-    }
-
-    .play-pause-btn:hover {
-      background: var(--accent-hover);
-      transform: scale(1.05);
-    }
-
-    .play-pause-btn svg { width: 16px; height: 16px; }
-
-    .time-tracker {
-      font-family: 'JetBrains Mono', monospace;
-      font-size: 11.5px;
-      color: var(--text-muted);
-    }
-
-    /* Fallback native audio */
-    audio.studio-audio {
-      width: 100%;
-      height: 38px;
-      border-radius: 6px;
-      outline: none;
-    }
-
-    /* Mel Spectrogram Container */
-    .spectrogram-card {
-      background: var(--bg-card);
-      border: 1px solid var(--border-subtle);
-      border-radius: 12px;
-      overflow: hidden;
-      box-shadow: var(--shadow-card);
-      transition: background-color 0.25s ease, border-color 0.25s ease;
-    }
-
-    .spectrogram-header {
-      padding: 12px 18px;
-      border-bottom: 1px solid var(--border-subtle);
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      background: var(--bg-surface);
-    }
-
-    .spectrogram-label {
-      font-size: 12px;
-      font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: 0.5px;
-      color: var(--text-muted);
-      display: flex;
-      align-items: center;
-      gap: 6px;
-    }
-
-    .spectrogram-label svg { width: 14px; height: 14px; color: var(--accent-primary); }
-
-    .spectrogram-img {
-      width: 100%;
-      display: block;
-      background: #0f1117;
-    }
-
-    /* Metrics Dashboard */
-    .metrics-grid {
-      display: grid;
-      grid-template-columns: repeat(4, 1fr);
-      gap: 12px;
-    }
-
-    @media (max-width: 640px) {
-      .metrics-grid {
-        grid-template-columns: 1fr 1fr;
-      }
-    }
-
-    .metric-cell {
-      background: var(--bg-card);
-      border: 1px solid var(--border-subtle);
-      border-radius: 12px;
-      padding: 15px;
-      box-shadow: var(--shadow-card);
-      transition: background-color 0.25s ease, border-color 0.25s ease;
-    }
-
-    .metric-title {
-      font-size: 11px;
-      font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: 0.6px;
-      color: var(--text-dim);
-      margin-bottom: 4px;
-    }
-
-    .metric-val {
-      font-family: 'JetBrains Mono', monospace;
-      font-size: 17px;
-      font-weight: 700;
-      color: var(--text-main);
-    }
-
-    .metric-val.highlight {
-      color: var(--status-success);
-    }
-
-    .metric-sub {
-      font-size: 10.5px;
-      color: var(--text-dim);
-      margin-top: 3px;
-    }
-
-    /* Comparison Multi-Track View */
-    .comparison-group {
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-    }
-
-    .comparison-track {
-      background: var(--bg-card);
-      border: 1px solid var(--border-subtle);
-      border-radius: 12px;
-      padding: 14px 18px;
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-      box-shadow: var(--shadow-card);
-      transition: background-color 0.25s ease, border-color 0.25s ease;
-    }
-
-    .comparison-track.track-lora {
-      border-left: 4px solid var(--accent-primary);
-    }
-
-    .comparison-track.track-base {
-      border-left: 4px solid var(--status-warning);
-    }
-
-    .comparison-track.track-real {
-      border-left: 4px solid var(--status-success);
-    }
-
-    .track-header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-    }
-
-    .track-name-title {
-      font-family: 'Plus Jakarta Sans', sans-serif;
-      font-size: 13.5px;
-      font-weight: 700;
-      color: var(--text-main);
-    }
-
-    .track-name-desc {
-      font-size: 11px;
-      color: var(--text-muted);
-    }
-
-    .track-tag {
-      font-family: 'JetBrains Mono', monospace;
-      font-size: 11px;
-      font-weight: 600;
-      padding: 2px 9px;
-      border-radius: 4px;
-    }
-
-    .tag-lora { background: var(--accent-subtle); color: var(--text-accent); }
-    .tag-base { background: rgba(245, 158, 11, 0.15); color: #fbbf24; }
-    .tag-real { background: rgba(16, 185, 129, 0.15); color: #34d399; }
-
-    /* Toast Notification */
-    .toast-box {
-      position: fixed;
-      bottom: 24px;
-      right: 24px;
-      background: var(--bg-surface);
-      border: 1px solid var(--border-strong);
-      border-radius: 10px;
-      padding: 12px 18px;
-      font-size: 13px;
-      font-weight: 500;
-      color: var(--text-main);
-      box-shadow: var(--shadow-soft);
-      transform: translateY(20px);
-      opacity: 0;
-      pointer-events: none;
-      transition: all 0.22s ease;
-      z-index: 999;
-      display: flex;
-      align-items: center;
-      gap: 10px;
-    }
-
-    .toast-box.visible {
-      transform: translateY(0);
-      opacity: 1;
-      pointer-events: auto;
-    }
-
-    .toast-dot {
-      width: 7px;
-      height: 7px;
-      border-radius: 50%;
-      background: var(--accent-primary);
-    }
-
-    .toast-box.toast-error .toast-dot { background: var(--status-error); }
-    .toast-box.toast-success .toast-dot { background: var(--status-success); }
-
-    /* Footer */
-    .site-footer {
-      border-top: 1px solid var(--border-subtle);
-      padding: 18px 24px;
-      text-align: center;
-      font-size: 12px;
-      color: var(--text-dim);
-    }
-  </style>
+  <!-- Modular Stylesheet -->
+  <link rel="stylesheet" href="/static/css/style.css" />
+
+  <!-- Modular Application Engine -->
+  <script src="/static/js/app.js" defer></script>
 </head>
 <body>
 <div class="layout-wrapper">
 
-  <!-- Header -->
+  <!-- ========================================================================
+       1. Top Navigation Bar & Brand Header
+       ======================================================================== -->
   <header class="site-header">
     <div class="header-content">
       <div class="brand-group">
@@ -1011,19 +51,23 @@
     </div>
   </header>
 
-  <!-- Main Viewport -->
+  <!-- ========================================================================
+       2. Main Workspace Layout
+       ======================================================================== -->
   <main class="main-container">
 
-    <!-- Controls Panel (Left) -->
-    <section class="studio-card">
+    <!-- ----------------------------------------------------------------------
+         2.1. Left Column: Control Deck & Presets
+         ---------------------------------------------------------------------- -->
+    <aside class="studio-card">
       <div class="card-header">
         <span class="card-title">
           <i data-lucide="sliders-horizontal"></i>
-          Tham Số Sinh Âm Nhạc
+          Tham số sinh âm nhạc
         </span>
       </div>
 
-      <!-- Segmented Mode Control -->
+      <!-- Segmented Mode Control (LoRA vs Base Zero-shot vs Compare) -->
       <div class="form-group">
         <div class="form-label">Chế độ mô hình</div>
         <div class="segmented-control" id="modeControl">
@@ -1033,10 +77,10 @@
         </div>
       </div>
 
-      <!-- Prompt Input -->
+      <!-- Prompt Description Input -->
       <div class="form-group">
         <div class="form-label">
-          <span>Mô tả âm thanh (Prompt)</span>
+          <span>Mô tả âm thanh</span>
           <span class="value-badge" id="charCounter">0 ký tự</span>
         </div>
         <textarea
@@ -1047,7 +91,7 @@
         ></textarea>
       </div>
 
-      <!-- Instrument & Technique Selection -->
+      <!-- Instrument & Playing Technique Selectors -->
       <div class="form-row-2col form-group">
         <div>
           <div class="form-label">Nhạc cụ</div>
@@ -1073,10 +117,10 @@
         </div>
       </div>
 
-      <!-- CFG Scale Slider -->
+      <!-- Guidance Scale (CFG γ) Slider -->
       <div class="form-group">
         <div class="form-label">
-          <span>Guidance Scale (CFG γ)</span>
+          <span>Guidance scale (CFG γ)</span>
           <span class="value-badge" id="cfgValBadge">3.5</span>
         </div>
         <input
@@ -1107,46 +151,48 @@
         />
       </div>
 
-      <!-- Generate Submit Button -->
-      <button type="button" class="btn-submit" id="generateBtn" onclick="handleGenerate()">
+      <!-- Primary Action CTA Button -->
+      <button type="button" class="btn-submit" id="generateBtn">
         <i data-lucide="sparkles" id="generateIcon"></i>
         <span id="generateBtnText">Tạo âm thanh (Ctrl+Enter)</span>
       </button>
 
-      <!-- Presets Library -->
+      <!-- Presets Library (Repertoire & Benchmark Prompts) -->
       <div class="presets-wrap">
         <div class="presets-title">
           <i data-lucide="bookmark"></i>
-          Thư viện Prompt Mẫu (Presets)
+          Thư viện mẫu âm thanh
         </div>
         <div class="preset-list" id="presetListContainer">
-          <!-- Populated by JS -->
+          <!-- Populated dynamically by app.js -->
         </div>
       </div>
-    </section>
+    </aside>
 
-    <!-- Output Viewport (Right) -->
+    <!-- ----------------------------------------------------------------------
+         2.2. Right Column: Output Viewport & Telemetry
+         ---------------------------------------------------------------------- -->
     <section class="output-panel">
 
-      <!-- State 1: Empty -->
+      <!-- State: Empty Ready Placeholder -->
       <div class="studio-card state-empty" id="viewEmpty">
         <div class="empty-graphic">
           <i data-lucide="music"></i>
         </div>
-        <div class="empty-headline">Sẵn Sàng Sinh Nhạc</div>
-        <div class="empty-hint">Chọn một gợi ý nhanh hoặc nhập prompt mô tả giai điệu nhạc cụ dân tộc Việt Nam để bắt đầu.</div>
+        <div class="empty-headline">Sẵn sàng sinh nhạc</div>
+        <div class="empty-hint">Chọn một gợi ý nhanh hoặc nhập mô tả giai điệu nhạc cụ dân tộc Việt Nam để bắt đầu.</div>
       </div>
 
-      <!-- State 2: Loading -->
+      <!-- State: Inference In-Progress Loader -->
       <div class="studio-card state-loading" id="viewLoading">
         <div class="spinner-ring"></div>
         <div class="loading-step-text" id="loadingStatusText">Đang mã hóa văn bản T5...</div>
       </div>
 
-      <!-- State 3: Result View -->
+      <!-- State: Rendered Result View -->
       <div class="state-result" id="viewResult">
 
-        <!-- Single Track Audio Player with Interactive WaveSurfer -->
+        <!-- Single Track Audio Player with WaveSurfer Visualizer -->
         <div class="player-card" id="singleTrackPlayer">
           <div class="player-top-row">
             <div class="player-meta">
@@ -1156,7 +202,7 @@
             <div class="player-actions">
               <a id="resDownloadBtn" class="btn-icon" download="musicgen_vn_audio.wav">
                 <i data-lucide="download"></i>
-                Tải WAV
+                Tải tệp WAV
               </a>
             </div>
           </div>
@@ -1165,20 +211,20 @@
           <div class="waveform-visualizer-box" id="waveformBox">
             <div class="waveform-canvas-wrap" id="waveformContainer"></div>
             <div class="waveform-controls">
-              <button type="button" class="play-pause-btn" id="wavePlayBtn" onclick="toggleWavePlay()">
+              <button type="button" class="play-pause-btn" id="wavePlayBtn" aria-label="Phát hoặc tạm dừng">
                 <i data-lucide="play" id="wavePlayIcon"></i>
               </button>
               <span class="time-tracker" id="waveTimeDisplay">0:00 / 0:04</span>
             </div>
           </div>
 
-          <!-- Native Audio Fallback (hidden by default unless wavesurfer is unavailable) -->
+          <!-- Native Audio Fallback (Visible only if WaveSurfer fails) -->
           <audio id="nativeAudioPlayer" class="studio-audio" controls preload="auto" style="display:none;"></audio>
         </div>
 
-        <!-- Multi-Track Comparison View (A/B/C Test) -->
+        <!-- Multi-Track Comparison Deck (A/B/C Inspection) -->
         <div class="comparison-group" id="comparisonTrackGroup" style="display:none;">
-          <!-- Track 1: LoRA -->
+          <!-- Track 1: LoRA Model -->
           <div class="comparison-track track-lora">
             <div class="track-header">
               <div>
@@ -1190,7 +236,7 @@
             <audio id="compAudioLora" class="studio-audio" controls preload="auto"></audio>
           </div>
 
-          <!-- Track 2: Base Zero-shot -->
+          <!-- Track 2: Base Zero-shot Model -->
           <div class="comparison-track track-base">
             <div class="track-header">
               <div>
@@ -1202,11 +248,11 @@
             <audio id="compAudioBase" class="studio-audio" controls preload="auto"></audio>
           </div>
 
-          <!-- Track 3: Real Reference -->
+          <!-- Track 3: Real Reference Audio -->
           <div class="comparison-track track-real">
             <div class="track-header">
               <div>
-                <div class="track-name-title">Clip Thật (Training Reference)</div>
+                <div class="track-name-title">Clip thật (Training Reference)</div>
                 <div class="track-name-desc">Thu âm thực tế từ tập dữ liệu đối chứng</div>
               </div>
               <span class="track-tag tag-real">Reference</span>
@@ -1215,19 +261,19 @@
           </div>
         </div>
 
-        <!-- Mel Spectrogram Visualizer -->
+        <!-- Mel Spectrogram Acoustic Deck -->
         <div class="spectrogram-card">
           <div class="spectrogram-header">
             <span class="spectrogram-label">
               <i data-lucide="activity"></i>
-              Trực Quan Hóa Phổ Âm (Mel-Spectrogram)
+              Trực quan hóa phổ âm (Mel-Spectrogram)
             </span>
             <span id="specModeBadge" class="tag-badge active">LoRA Inference</span>
           </div>
           <img id="spectrogramImage" class="spectrogram-img" alt="Mel-Spectrogram" />
         </div>
 
-        <!-- Inference Metrics Dashboard -->
+        <!-- Telemetry & Quality Metrics Dashboard -->
         <div class="metrics-grid">
           <div class="metric-cell">
             <div class="metric-title">RTF (Real-Time Factor)</div>
@@ -1235,17 +281,17 @@
             <div class="metric-sub">Mục tiêu đề tài: ≤ 0.700</div>
           </div>
           <div class="metric-cell">
-            <div class="metric-title">Thời Lượng Âm Thanh</div>
+            <div class="metric-title">Thời lượng âm thanh</div>
             <div class="metric-val" id="mDurVal">4.0s</div>
             <div class="metric-sub">50 frames/s @ 32 kHz</div>
           </div>
           <div class="metric-cell">
-            <div class="metric-title">Thời Gian Suy Luận</div>
+            <div class="metric-title">Thời gian suy luận</div>
             <div class="metric-val" id="mLatencyVal">2.32s</div>
             <div class="metric-sub">FP16 + KV-Cache (T4 GPU)</div>
           </div>
           <div class="metric-cell">
-            <div class="metric-title">Tham Số Huấn Luyện</div>
+            <div class="metric-title">Tham số huấn luyện</div>
             <div class="metric-val" id="mParamVal">4.72M</div>
             <div class="metric-sub">Đóng băng 98.4% mô hình gốc</div>
           </div>
@@ -1256,467 +302,21 @@
     </section>
   </main>
 
-  <!-- Footer -->
+  <!-- ========================================================================
+       3. Footer
+       ======================================================================== -->
   <footer class="site-footer">
     Đề tài Luận văn Tốt nghiệp: <strong>Nghiên Cứu & Tinh Chỉnh LoRA MusicGen Cho Nhạc Cụ Dân Tộc Việt Nam</strong> · 2024
   </footer>
 </div>
 
-<!-- Toast Container -->
+<!-- ========================================================================
+     4. Floating Toast Notification
+     ======================================================================== -->
 <div class="toast-box" id="toastNotification">
   <div class="toast-dot"></div>
   <span id="toastMessage">Thông báo</span>
 </div>
 
-<!-- =========================================================
-     Application Logic
-========================================================= */
--->
-<script>
-  let currentMode = "lora";
-  let isGenerating = false;
-  let activeWaveSurfer = null;
-
-  // -------------------------------------------------------------
-  // Theme Toggle (Dark / Light) with Persistence
-  // -------------------------------------------------------------
-  function initTheme() {
-    const savedTheme = localStorage.getItem("musicgen_vn_theme") ||
-      (window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
-    applyTheme(savedTheme);
-
-    const themeToggleBtn = document.getElementById("themeToggleBtn");
-    themeToggleBtn.addEventListener("click", () => {
-      const current = document.documentElement.getAttribute("data-theme") || "dark";
-      const nextTheme = current === "dark" ? "light" : "dark";
-      applyTheme(nextTheme);
-      showToast(`Chế độ giao diện: ${nextTheme === "dark" ? "Tối (Dark)" : "Sáng (Light)"}`, "info");
-    });
-  }
-
-  function applyTheme(theme) {
-    document.documentElement.setAttribute("data-theme", theme);
-    localStorage.setItem("musicgen_vn_theme", theme);
-
-    // If WaveSurfer is loaded, update waveform colors
-    if (activeWaveSurfer) {
-      const isDark = (theme === "dark");
-      activeWaveSurfer.setOptions({
-        waveColor: isDark ? "#3730a3" : "#cbd5e1",
-        progressColor: isDark ? "#818cf8" : "#6366f1",
-        cursorColor: isDark ? "#c084fc" : "#4f46e5",
-      });
-    }
-
-    if (window.lucide) {
-      lucide.createIcons();
-    }
-  }
-
-  // -------------------------------------------------------------
-  // Presets Library
-  // -------------------------------------------------------------
-  const PRESETS_LIBRARY = [
-    {
-      label: "Đàn Tranh — Nhẹ nhàng",
-      instrument: "Đàn Tranh",
-      technique: "[rung_can]",
-      prompt: "Tiếng đàn tranh du dương, nhẹ nhàng như gió thoảng, chậm rãi",
-      cfg_scale: 3.5,
-      duration: 4.0
-    },
-    {
-      label: "Đàn Bầu — Da diết",
-      instrument: "Đàn Bầu",
-      technique: "[uon_can]",
-      prompt: "Đàn bầu rung lên da diết, luyến láy buồn man mác, sâu lắng",
-      cfg_scale: 4.0,
-      duration: 4.0
-    },
-    {
-      label: "Sáo Trúc — Thanh thản",
-      instrument: "Sáo Trúc",
-      technique: "[luyen_hoi]",
-      prompt: "Sáo trúc ngân nga thanh thản, thoáng nhẹ như mây trôi giữa trưa hè",
-      cfg_scale: 3.0,
-      duration: 4.0
-    },
-    {
-      label: "Đàn Tranh — Vui tươi",
-      instrument: "Đàn Tranh",
-      technique: "[phi_ngon]",
-      prompt: "Đàn tranh gảy khúc vui tươi, rộn ràng mùa xuân, nhịp điệu linh hoạt",
-      cfg_scale: 3.5,
-      duration: 4.0
-    },
-    {
-      label: "Đàn Bầu — Trầm lắng",
-      instrument: "Đàn Bầu",
-      technique: "[uon_can]",
-      prompt: "Đàn bầu trầm lắng, uốn lượn chậm rãi, giai điệu cổ kính xa xưa",
-      cfg_scale: 4.5,
-      duration: 4.0
-    },
-    {
-      label: "Sáo Trúc — Linh hoạt",
-      instrument: "Sáo Trúc",
-      technique: "[phi_ngon]",
-      prompt: "Sáo trúc linh hoạt, luyến hơi dài, trong trẻo vang xa núi đồi",
-      cfg_scale: 3.5,
-      duration: 4.0
-    }
-  ];
-
-  // -------------------------------------------------------------
-  // Sliders and Text Input Bindings
-  // -------------------------------------------------------------
-  const promptEl = document.getElementById("promptInput");
-  const charCounter = document.getElementById("charCounter");
-  const cfgSlider = document.getElementById("cfgSlider");
-  const cfgValBadge = document.getElementById("cfgValBadge");
-  const durSlider = document.getElementById("durationSlider");
-  const durValBadge = document.getElementById("durationValBadge");
-
-  promptEl.addEventListener("input", () => {
-    charCounter.textContent = `${promptEl.value.length} ký tự`;
-  });
-
-  cfgSlider.addEventListener("input", (e) => {
-    cfgValBadge.textContent = parseFloat(e.target.value).toFixed(1);
-  });
-
-  durSlider.addEventListener("input", (e) => {
-    durValBadge.textContent = `${parseFloat(e.target.value).toFixed(1)}s`;
-  });
-
-  // Ctrl+Enter shortcut
-  promptEl.addEventListener("keydown", (e) => {
-    if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
-      handleGenerate();
-    }
-  });
-
-  // -------------------------------------------------------------
-  // Mode Selection (Segmented Control)
-  // -------------------------------------------------------------
-  const segButtons = document.querySelectorAll("#modeControl .seg-btn");
-  segButtons.forEach((btn) => {
-    btn.addEventListener("click", () => {
-      segButtons.forEach((b) => b.classList.remove("active"));
-      btn.classList.add("active");
-      currentMode = btn.getAttribute("data-mode");
-      showToast(`Chế độ: ${btn.textContent}`, "info");
-    });
-  });
-
-  // -------------------------------------------------------------
-  // Presets Rendering
-  // -------------------------------------------------------------
-  function renderPresets(presets) {
-    const container = document.getElementById("presetListContainer");
-    container.innerHTML = "";
-    presets.forEach((p) => {
-      const item = document.createElement("div");
-      item.className = "preset-item";
-      item.innerHTML = `
-        <div class="preset-item-header">
-          <span class="preset-item-name">${p.label}</span>
-          <span class="preset-item-tag">${p.technique}</span>
-        </div>
-        <div class="preset-item-desc">${p.prompt}</div>
-      `;
-      item.addEventListener("click", () => applyPreset(p));
-      container.appendChild(item);
-    });
-  }
-
-  function applyPreset(preset) {
-    promptEl.value = preset.prompt;
-    charCounter.textContent = `${preset.prompt.length} ký tự`;
-
-    const instSel = document.getElementById("instrumentSelect");
-    for (let i = 0; i < instSel.options.length; i++) {
-      if (instSel.options[i].value === preset.instrument) {
-        instSel.selectedIndex = i;
-        break;
-      }
-    }
-
-    const techSel = document.getElementById("techniqueSelect");
-    for (let i = 0; i < techSel.options.length; i++) {
-      if (techSel.options[i].value === preset.technique) {
-        techSel.selectedIndex = i;
-        break;
-      }
-    }
-
-    cfgSlider.value = preset.cfg_scale;
-    cfgValBadge.textContent = preset.cfg_scale.toFixed(1);
-
-    durSlider.value = preset.duration;
-    durValBadge.textContent = `${preset.duration.toFixed(1)}s`;
-
-    showToast(`Đã áp dụng mẫu: ${preset.label}`, "info");
-  }
-
-  // Load presets via API or fallback
-  async function loadPresetsFromApi() {
-    try {
-      const res = await fetch("/presets", { method: "POST" });
-      if (res.ok) {
-        const data = await res.json();
-        renderPresets(data);
-        return;
-      }
-    } catch (e) {
-      // offline fallback
-    }
-    renderPresets(PRESETS_LIBRARY);
-  }
-
-  // -------------------------------------------------------------
-  // View State Switching
-  // -------------------------------------------------------------
-  function setViewState(state) {
-    document.getElementById("viewEmpty").style.display = (state === "empty") ? "flex" : "none";
-    document.getElementById("viewLoading").style.display = (state === "loading") ? "flex" : "none";
-    document.getElementById("viewResult").style.display = (state === "result") ? "flex" : "none";
-  }
-
-  // -------------------------------------------------------------
-  // WaveSurfer Audio Player Management
-  // -------------------------------------------------------------
-  function formatTime(seconds) {
-    const mins = Math.floor(seconds / 60);
-    const secs = Math.floor(seconds % 60);
-    return `${mins}:${secs < 10 ? "0" : ""}${secs}`;
-  }
-
-  function setupWaveSurfer(audioUrl) {
-    const container = document.getElementById("waveformContainer");
-    const nativePlayer = document.getElementById("nativeAudioPlayer");
-    const waveBox = document.getElementById("waveformBox");
-
-    if (window.WaveSurfer) {
-      waveBox.style.display = "flex";
-      nativePlayer.style.display = "none";
-
-      if (activeWaveSurfer) {
-        activeWaveSurfer.destroy();
-        activeWaveSurfer = null;
-      }
-
-      const isDark = (document.documentElement.getAttribute("data-theme") || "dark") === "dark";
-
-      activeWaveSurfer = WaveSurfer.create({
-        container: container,
-        waveColor: isDark ? "#3730a3" : "#cbd5e1",
-        progressColor: isDark ? "#818cf8" : "#6366f1",
-        cursorColor: isDark ? "#c084fc" : "#4f46e5",
-        cursorWidth: 2,
-        barWidth: 3,
-        barRadius: 3,
-        barGap: 2,
-        height: 64,
-        normalize: true,
-        url: audioUrl,
-      });
-
-      const playIcon = document.getElementById("wavePlayIcon");
-      const timeDisplay = document.getElementById("waveTimeDisplay");
-
-      activeWaveSurfer.on("ready", (duration) => {
-        timeDisplay.textContent = `0:00 / ${formatTime(duration)}`;
-        updateWavePlayButton(false);
-      });
-
-      activeWaveSurfer.on("audioprocess", (currentTime) => {
-        const total = activeWaveSurfer.getDuration() || 0;
-        timeDisplay.textContent = `${formatTime(currentTime)} / ${formatTime(total)}`;
-      });
-
-      activeWaveSurfer.on("finish", () => {
-        updateWavePlayButton(false);
-        activeWaveSurfer.seekTo(0);
-      });
-
-      activeWaveSurfer.on("play", () => updateWavePlayButton(true));
-      activeWaveSurfer.on("pause", () => updateWavePlayButton(false));
-
-    } else {
-      // Fallback to standard HTML5 audio element
-      waveBox.style.display = "none";
-      nativePlayer.style.display = "block";
-      nativePlayer.src = audioUrl;
-      nativePlayer.load();
-    }
-  }
-
-  function toggleWavePlay() {
-    if (activeWaveSurfer) {
-      activeWaveSurfer.playPause();
-    }
-  }
-
-  function updateWavePlayButton(isPlaying) {
-    const btn = document.getElementById("wavePlayBtn");
-    if (btn) {
-      btn.innerHTML = isPlaying ? '<i data-lucide="pause"></i>' : '<i data-lucide="play"></i>';
-      if (window.lucide) lucide.createIcons();
-    }
-  }
-
-  // -------------------------------------------------------------
-  // Generation Handler
-  // -------------------------------------------------------------
-  async function handleGenerate() {
-    if (isGenerating) return;
-
-    const promptText = promptEl.value.trim();
-    if (!promptText) {
-      showToast("Vui lòng nhập nội dung mô tả âm thanh (prompt).", "error");
-      promptEl.focus();
-      return;
-    }
-
-    const payload = {
-      prompt: promptText,
-      instrument: document.getElementById("instrumentSelect").value,
-      technique: document.getElementById("techniqueSelect").value,
-      cfg_scale: parseFloat(cfgSlider.value),
-      duration: parseFloat(durSlider.value),
-      mode: currentMode,
-    };
-
-    isGenerating = true;
-    const btn = document.getElementById("generateBtn");
-    btn.disabled = true;
-    document.getElementById("generateBtnText").textContent = "Đang xử lý...";
-
-    setViewState("loading");
-
-    const loadingStages = [
-      "Mã hóa văn bản (T5 Text Encoder)...",
-      "Gán điều kiện LoRA Transformer...",
-      "Sinh token âm nhạc qua KV-Cache...",
-      "Giải mã EnCodec Decoder 32 kHz...",
-      "Kết xuất Mel-Spectrogram...",
-    ];
-    let step = 0;
-    const stepTimer = setInterval(() => {
-      if (step < loadingStages.length) {
-        document.getElementById("loadingStatusText").textContent = loadingStages[step++];
-      }
-    }, 450);
-
-    try {
-      const res = await fetch("/generate", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-
-      if (!res.ok) {
-        const errJson = await res.json().catch(() => ({}));
-        throw new Error(errJson.error || `Lỗi HTTP ${res.status}`);
-      }
-
-      const data = await res.json();
-      clearInterval(stepTimer);
-      displayResults(data, payload);
-      setViewState("result");
-      showToast("Sinh âm thanh thành công!", "success");
-
-    } catch (err) {
-      clearInterval(stepTimer);
-      setViewState("empty");
-      showToast("Lỗi: " + err.message, "error");
-    } finally {
-      isGenerating = false;
-      btn.disabled = false;
-      document.getElementById("generateBtnText").textContent = "Tạo âm thanh (Ctrl+Enter)";
-      if (window.lucide) lucide.createIcons();
-    }
-  }
-
-  // -------------------------------------------------------------
-  // Display Results
-  // -------------------------------------------------------------
-  function displayResults(data, payload) {
-    const isCompare = (payload.mode === "compare" && data.comparison);
-
-    const singlePlayerWrap = document.getElementById("singleTrackPlayer");
-    const compGroup = document.getElementById("comparisonTrackGroup");
-
-    if (isCompare) {
-      singlePlayerWrap.style.display = "none";
-      compGroup.style.display = "flex";
-
-      const loraAudio = document.getElementById("compAudioLora");
-      loraAudio.src = data.comparison.lora.audio_url;
-      loraAudio.load();
-
-      const baseAudio = document.getElementById("compAudioBase");
-      baseAudio.src = data.comparison.base_zeroshot.audio_url;
-      baseAudio.load();
-
-      const realAudio = document.getElementById("compAudioReal");
-      realAudio.src = data.comparison.real_ref.audio_url;
-      realAudio.load();
-
-      document.getElementById("specModeBadge").textContent = "Đối chiếu A/B/C";
-    } else {
-      singlePlayerWrap.style.display = "flex";
-      compGroup.style.display = "none";
-
-      // Setup WaveSurfer interactive waveform
-      setupWaveSurfer(data.audio_url);
-
-      document.getElementById("resTrackTitle").textContent =
-        `${payload.instrument} · ${payload.technique} — ${data.model_mode}`;
-      document.getElementById("resTrackSub").textContent =
-        `${data.duration_generated.toFixed(1)}s · 32,000 Hz · RTF: ${data.rtf.toFixed(3)}`;
-
-      const dlBtn = document.getElementById("resDownloadBtn");
-      dlBtn.href = data.audio_url;
-      dlBtn.download = `musicgen-vn-${payload.instrument.toLowerCase().replace(/\s/g, '_')}.wav`;
-
-      document.getElementById("specModeBadge").textContent = data.model_mode;
-    }
-
-    // Spectrogram Image
-    document.getElementById("spectrogramImage").src = data.spectrogram_url;
-
-    // Metrics Dashboard
-    const rtfEl = document.getElementById("mRtfVal");
-    rtfEl.textContent = data.rtf.toFixed(3);
-    rtfEl.className = "metric-val " + (data.rtf <= 0.70 ? "highlight" : "");
-
-    document.getElementById("mDurVal").textContent = `${data.duration_generated.toFixed(1)}s`;
-    document.getElementById("mLatencyVal").textContent = `${data.inference_time.toFixed(2)}s`;
-
-    if (window.lucide) lucide.createIcons();
-  }
-
-  // -------------------------------------------------------------
-  // Toast Notification
-  // -------------------------------------------------------------
-  let toastTimer;
-  function showToast(msg, type = "info") {
-    const toast = document.getElementById("toastNotification");
-    document.getElementById("toastMessage").textContent = msg;
-    toast.className = `toast-box visible toast-${type}`;
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => {
-      toast.classList.remove("visible");
-    }, 3200);
-  }
-
-  // Initialization
-  initTheme();
-  loadPresetsFromApi();
-  setViewState("empty");
-  if (window.lucide) lucide.createIcons();
-</script>
 </body>
 </html>
