@@ -1,15 +1,24 @@
 <!DOCTYPE html>
-<html lang="vi">
+<html lang="vi" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>MusicGen-VN Studio — Hệ thống Sinh Âm nhạc Dân tộc Việt Nam</title>
+  <title>MusicGen-VN Studio — Sinh Âm Nhạc Dân Tộc Việt Nam (LoRA)</title>
+  
+  <!-- Google Fonts: Plus Jakarta Sans, Inter, JetBrains Mono -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
+
+  <!-- Lucide Icons CDN -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+
+  <!-- WaveSurfer.js v7 CDN for dynamic waveform scrubbing -->
+  <script src="https://unpkg.com/wavesurfer.js@7"></script>
+
   <style>
     /* =========================================================
-       CSS Variables & Global Reset
+       CSS Tokens & Theme Variables
     ========================================================= */
     *, *::before, *::after {
       box-sizing: border-box;
@@ -17,12 +26,14 @@
       padding: 0;
     }
 
-    :root {
+    /* Dark Mode Theme (Default) */
+    :root, [data-theme="dark"] {
       --bg-base:        #090b10;
       --bg-surface:     #111522;
       --bg-card:        #161b2c;
       --bg-card-hover:  #1c2238;
       --bg-input:       #0c0f18;
+      --bg-badge:       #1e2538;
       
       --border-subtle:  #1f263d;
       --border-strong:  #2d3756;
@@ -30,8 +41,8 @@
 
       --accent-primary: #6366f1;
       --accent-hover:   #7c3aed;
-      --accent-glow:    rgba(99, 102, 241, 0.22);
-      --accent-subtle:  rgba(99, 102, 241, 0.12);
+      --accent-glow:    rgba(99, 102, 241, 0.24);
+      --accent-subtle:  rgba(99, 102, 241, 0.14);
 
       --text-main:      #f8fafc;
       --text-muted:     #94a3b8;
@@ -42,11 +53,49 @@
       --status-warning: #f59e0b;
       --status-error:   #ef4444;
 
-      --radius-sm:      6px;
-      --radius-md:      10px;
-      --radius-lg:      16px;
-      --shadow-soft:    0 8px 30px rgba(0, 0, 0, 0.45);
-      --font-mono:      'JetBrains Mono', monospace;
+      --shadow-soft:    0 10px 32px rgba(0, 0, 0, 0.45);
+      --shadow-card:    0 4px 18px rgba(0, 0, 0, 0.35);
+      --header-bg:      rgba(9, 11, 16, 0.85);
+
+      --waveform-color: #3730a3;
+      --waveform-prog:  #818cf8;
+      --waveform-curs:  #c084fc;
+    }
+
+    /* Light Mode Theme */
+    [data-theme="light"] {
+      --bg-base:        #f8fafc;
+      --bg-surface:     #ffffff;
+      --bg-card:        #ffffff;
+      --bg-card-hover:  #f1f5f9;
+      --bg-input:       #f8fafc;
+      --bg-badge:       #eef2ff;
+      
+      --border-subtle:  #e2e8f0;
+      --border-strong:  #cbd5e1;
+      --border-accent:  #6366f1;
+
+      --accent-primary: #6366f1;
+      --accent-hover:   #4f46e5;
+      --accent-glow:    rgba(99, 102, 241, 0.16);
+      --accent-subtle:  rgba(99, 102, 241, 0.08);
+
+      --text-main:      #0f172a;
+      --text-muted:     #475569;
+      --text-dim:       #94a3b8;
+      --text-accent:    #4f46e5;
+
+      --status-success: #059669;
+      --status-warning: #d97706;
+      --status-error:   #dc2626;
+
+      --shadow-soft:    0 10px 30px rgba(0, 0, 0, 0.06);
+      --shadow-card:    0 2px 12px rgba(0, 0, 0, 0.04);
+      --header-bg:      rgba(255, 255, 255, 0.88);
+
+      --waveform-color: #cbd5e1;
+      --waveform-prog:  #6366f1;
+      --waveform-curs:  #4f46e5;
     }
 
     html, body {
@@ -57,6 +106,7 @@
       font-size: 14px;
       line-height: 1.55;
       -webkit-font-smoothing: antialiased;
+      transition: background-color 0.25s ease, color 0.25s ease;
     }
 
     /* =========================================================
@@ -71,18 +121,20 @@
     /* Navigation Header */
     .site-header {
       border-bottom: 1px solid var(--border-subtle);
-      background: rgba(9, 11, 16, 0.85);
+      background: var(--header-bg);
       backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
       position: sticky;
       top: 0;
       z-index: 50;
+      transition: background-color 0.25s ease, border-color 0.25s ease;
     }
 
     .header-content {
       max-width: 1360px;
       margin: 0 auto;
       padding: 0 24px;
-      height: 64px;
+      height: 66px;
       display: flex;
       align-items: center;
       justify-content: space-between;
@@ -96,23 +148,25 @@
     }
 
     .brand-icon {
-      width: 34px;
-      height: 34px;
+      width: 36px;
+      height: 36px;
       background: linear-gradient(135deg, var(--accent-primary), var(--accent-hover));
-      border-radius: var(--radius-sm);
+      border-radius: 8px;
       display: flex;
       align-items: center;
       justify-content: center;
       color: #fff;
+      box-shadow: 0 4px 12px var(--accent-glow);
     }
 
-    .brand-icon svg { width: 18px; height: 18px; }
+    .brand-icon svg { width: 19px; height: 19px; }
 
     .brand-text {
-      font-size: 16px;
-      font-weight: 700;
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      font-size: 17px;
+      font-weight: 800;
       color: var(--text-main);
-      letter-spacing: -0.3px;
+      letter-spacing: -0.4px;
     }
 
     .brand-text span {
@@ -121,27 +175,72 @@
       -webkit-text-fill-color: transparent;
     }
 
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
     .header-tags {
       display: flex;
       align-items: center;
-      gap: 10px;
+      gap: 8px;
+    }
+
+    @media (max-width: 768px) {
+      .header-tags { display: none; }
     }
 
     .tag-badge {
-      font-family: var(--font-mono);
+      font-family: 'JetBrains Mono', monospace;
       font-size: 11px;
-      padding: 4px 10px;
+      padding: 4px 11px;
       border-radius: 999px;
-      background: var(--bg-card);
+      background: var(--bg-badge);
       border: 1px solid var(--border-subtle);
       color: var(--text-muted);
+      transition: all 0.2s ease;
     }
 
     .tag-badge.active {
       background: var(--accent-subtle);
       border-color: rgba(99, 102, 241, 0.35);
       color: var(--text-accent);
+      font-weight: 500;
     }
+
+    /* Theme Toggle Button */
+    .theme-toggle-btn {
+      background: var(--bg-badge);
+      border: 1px solid var(--border-subtle);
+      color: var(--text-main);
+      width: 38px;
+      height: 38px;
+      border-radius: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+
+    .theme-toggle-btn:hover {
+      background: var(--bg-card-hover);
+      border-color: var(--border-strong);
+      transform: translateY(-1px);
+    }
+
+    .theme-toggle-btn svg {
+      width: 18px;
+      height: 18px;
+      transition: transform 0.3s ease;
+    }
+
+    /* Icon display logic based on theme */
+    [data-theme="dark"] .icon-sun { display: block; }
+    [data-theme="dark"] .icon-moon { display: none; }
+    [data-theme="light"] .icon-sun { display: none; }
+    [data-theme="light"] .icon-moon { display: block; }
 
     /* Main Grid */
     .main-container {
@@ -169,23 +268,25 @@
     .studio-card {
       background: var(--bg-surface);
       border: 1px solid var(--border-subtle);
-      border-radius: var(--radius-lg);
-      padding: 22px;
+      border-radius: 16px;
+      padding: 24px;
       box-shadow: var(--shadow-soft);
+      transition: background-color 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease;
     }
 
     .card-header {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      margin-bottom: 18px;
+      margin-bottom: 20px;
       padding-bottom: 14px;
       border-bottom: 1px solid var(--border-subtle);
     }
 
     .card-title {
-      font-size: 14px;
-      font-weight: 600;
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      font-size: 15px;
+      font-weight: 700;
       color: var(--text-main);
       display: flex;
       align-items: center;
@@ -193,8 +294,8 @@
     }
 
     .card-title svg {
-      width: 16px;
-      height: 16px;
+      width: 18px;
+      height: 18px;
       color: var(--accent-primary);
     }
 
@@ -222,7 +323,7 @@
     }
 
     .form-label span.value-badge {
-      font-family: var(--font-mono);
+      font-family: 'JetBrains Mono', monospace;
       font-size: 11px;
       color: var(--text-accent);
       background: var(--accent-subtle);
@@ -238,7 +339,7 @@
       gap: 6px;
       background: var(--bg-input);
       padding: 4px;
-      border-radius: var(--radius-md);
+      border-radius: 10px;
       border: 1px solid var(--border-subtle);
       margin-bottom: 20px;
     }
@@ -247,10 +348,10 @@
       background: transparent;
       border: none;
       color: var(--text-muted);
-      padding: 7px 10px;
+      padding: 8px 10px;
       font-size: 12px;
-      font-weight: 500;
-      border-radius: var(--radius-sm);
+      font-weight: 600;
+      border-radius: 6px;
       cursor: pointer;
       transition: all 0.18s ease;
       white-space: nowrap;
@@ -265,7 +366,7 @@
       background: var(--bg-card);
       color: var(--text-main);
       border: 1px solid var(--border-strong);
-      box-shadow: 0 2px 8px rgba(0,0,0,0.3);
+      box-shadow: 0 2px 8px rgba(0,0,0,0.15);
     }
 
     /* Textarea & Selects */
@@ -273,16 +374,16 @@
       width: 100%;
       background: var(--bg-input);
       border: 1px solid var(--border-subtle);
-      border-radius: var(--radius-md);
+      border-radius: 10px;
       color: var(--text-main);
       padding: 12px 14px;
       font-family: inherit;
       font-size: 13.5px;
       line-height: 1.5;
       resize: vertical;
-      min-height: 84px;
+      min-height: 86px;
       outline: none;
-      transition: border-color 0.18s ease, box-shadow 0.18s ease;
+      transition: border-color 0.18s ease, box-shadow 0.18s ease, background-color 0.25s ease;
     }
 
     textarea.studio-input:focus {
@@ -304,7 +405,7 @@
       width: 100%;
       background: var(--bg-input);
       border: 1px solid var(--border-subtle);
-      border-radius: var(--radius-md);
+      border-radius: 10px;
       color: var(--text-main);
       padding: 10px 14px;
       font-family: inherit;
@@ -312,7 +413,7 @@
       appearance: none;
       outline: none;
       cursor: pointer;
-      transition: border-color 0.18s ease;
+      transition: border-color 0.18s ease, background-color 0.25s ease;
     }
 
     select.studio-select:focus {
@@ -351,7 +452,7 @@
       border-radius: 50%;
       background: #fff;
       border: 2px solid var(--accent-primary);
-      box-shadow: 0 2px 6px rgba(0,0,0,0.5);
+      box-shadow: 0 2px 6px rgba(0,0,0,0.3);
       cursor: grab;
       transition: transform 0.15s ease;
     }
@@ -366,11 +467,12 @@
       width: 100%;
       background: linear-gradient(135deg, var(--accent-primary), var(--accent-hover));
       border: none;
-      border-radius: var(--radius-md);
+      border-radius: 10px;
       color: #fff;
-      font-size: 14px;
-      font-weight: 600;
-      padding: 13px 20px;
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      font-size: 14.5px;
+      font-weight: 700;
+      padding: 14px 20px;
       cursor: pointer;
       display: flex;
       align-items: center;
@@ -378,13 +480,13 @@
       gap: 10px;
       margin-top: 22px;
       transition: opacity 0.18s ease, transform 0.15s ease, box-shadow 0.18s ease;
-      box-shadow: 0 4px 16px rgba(99, 102, 241, 0.35);
+      box-shadow: 0 4px 18px var(--accent-glow);
     }
 
     .btn-submit:hover:not(:disabled) {
       opacity: 0.94;
       transform: translateY(-1px);
-      box-shadow: 0 6px 22px rgba(99, 102, 241, 0.45);
+      box-shadow: 0 6px 24px var(--accent-glow);
     }
 
     .btn-submit:active:not(:disabled) {
@@ -396,7 +498,7 @@
       cursor: not-allowed;
     }
 
-    /* Presets Grid */
+    /* Presets Section */
     .presets-wrap {
       margin-top: 24px;
       padding-top: 20px;
@@ -404,12 +506,15 @@
     }
 
     .presets-title {
-      font-size: 12px;
-      font-weight: 600;
+      font-size: 11.5px;
+      font-weight: 700;
       text-transform: uppercase;
       letter-spacing: 0.6px;
       color: var(--text-dim);
       margin-bottom: 12px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
     }
 
     .preset-list {
@@ -421,7 +526,7 @@
     .preset-item {
       background: var(--bg-card);
       border: 1px solid var(--border-subtle);
-      border-radius: var(--radius-md);
+      border-radius: 10px;
       padding: 10px 14px;
       cursor: pointer;
       transition: all 0.18s ease;
@@ -431,7 +536,7 @@
     .preset-item:hover {
       background: var(--bg-card-hover);
       border-color: rgba(99, 102, 241, 0.4);
-      transform: translateX(2px);
+      transform: translateX(3px);
     }
 
     .preset-item-header {
@@ -442,15 +547,18 @@
     }
 
     .preset-item-name {
-      font-size: 12.5px;
+      font-size: 13px;
       font-weight: 600;
       color: var(--text-main);
     }
 
     .preset-item-tag {
-      font-family: var(--font-mono);
+      font-family: 'JetBrains Mono', monospace;
       font-size: 10.5px;
       color: var(--text-accent);
+      background: var(--accent-subtle);
+      padding: 1px 6px;
+      border-radius: 4px;
     }
 
     .preset-item-desc {
@@ -478,12 +586,12 @@
       justify-content: center;
       padding: 64px 24px;
       text-align: center;
-      min-height: 380px;
+      min-height: 420px;
     }
 
     .empty-graphic {
-      width: 58px;
-      height: 58px;
+      width: 60px;
+      height: 60px;
       border-radius: 50%;
       background: var(--bg-card);
       border: 1px dashed var(--border-strong);
@@ -494,19 +602,20 @@
       margin-bottom: 16px;
     }
 
-    .empty-graphic svg { width: 26px; height: 26px; }
+    .empty-graphic svg { width: 28px; height: 28px; }
 
     .empty-headline {
-      font-size: 15px;
-      font-weight: 600;
-      color: var(--text-muted);
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      font-size: 16px;
+      font-weight: 700;
+      color: var(--text-main);
       margin-bottom: 6px;
     }
 
     .empty-hint {
-      font-size: 12.5px;
-      color: var(--text-dim);
-      max-width: 320px;
+      font-size: 13px;
+      color: var(--text-muted);
+      max-width: 340px;
     }
 
     /* Loading State */
@@ -516,14 +625,14 @@
       align-items: center;
       justify-content: center;
       padding: 60px 24px;
-      min-height: 380px;
+      min-height: 420px;
       gap: 18px;
     }
 
     .spinner-ring {
-      width: 38px;
-      height: 38px;
-      border: 3px solid rgba(99, 102, 241, 0.2);
+      width: 42px;
+      height: 42px;
+      border: 3.5px solid rgba(99, 102, 241, 0.2);
       border-top-color: var(--accent-primary);
       border-radius: 50%;
       animation: spin 0.8s linear infinite;
@@ -535,9 +644,9 @@
 
     .loading-step-text {
       font-size: 13.5px;
-      font-weight: 500;
+      font-weight: 600;
       color: var(--text-accent);
-      font-family: var(--font-mono);
+      font-family: 'JetBrains Mono', monospace;
     }
 
     /* Active Result State */
@@ -551,11 +660,13 @@
     .player-card {
       background: var(--bg-card);
       border: 1px solid var(--border-subtle);
-      border-radius: var(--radius-md);
-      padding: 16px 20px;
+      border-radius: 12px;
+      padding: 18px 20px;
       display: flex;
       flex-direction: column;
-      gap: 12px;
+      gap: 14px;
+      box-shadow: var(--shadow-card);
+      transition: background-color 0.25s ease, border-color 0.25s ease;
     }
 
     .player-top-row {
@@ -571,8 +682,9 @@
     }
 
     .player-title {
-      font-size: 13.5px;
-      font-weight: 600;
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      font-size: 14px;
+      font-weight: 700;
       color: var(--text-main);
       overflow: hidden;
       text-overflow: ellipsis;
@@ -580,9 +692,9 @@
     }
 
     .player-subtitle {
-      font-size: 11px;
+      font-size: 11.5px;
       color: var(--text-muted);
-      font-family: var(--font-mono);
+      font-family: 'JetBrains Mono', monospace;
     }
 
     .player-actions {
@@ -595,9 +707,10 @@
       background: var(--bg-surface);
       border: 1px solid var(--border-subtle);
       color: var(--text-muted);
-      padding: 7px 12px;
-      border-radius: var(--radius-sm);
+      padding: 7px 13px;
+      border-radius: 8px;
       font-size: 12px;
+      font-weight: 600;
       cursor: pointer;
       display: flex;
       align-items: center;
@@ -609,15 +722,67 @@
     .btn-icon:hover {
       border-color: var(--accent-primary);
       color: var(--text-main);
+      background: var(--bg-card-hover);
     }
 
     .btn-icon svg { width: 14px; height: 14px; }
 
-    /* Custom timeline & native audio */
+    /* WaveSurfer Interactive Waveform Container */
+    .waveform-visualizer-box {
+      background: var(--bg-input);
+      border: 1px solid var(--border-subtle);
+      border-radius: 8px;
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .waveform-canvas-wrap {
+      width: 100%;
+      height: 64px;
+      position: relative;
+    }
+
+    .waveform-controls {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .play-pause-btn {
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      background: var(--accent-primary);
+      border: none;
+      color: #fff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: all 0.18s ease;
+    }
+
+    .play-pause-btn:hover {
+      background: var(--accent-hover);
+      transform: scale(1.05);
+    }
+
+    .play-pause-btn svg { width: 16px; height: 16px; }
+
+    .time-tracker {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11.5px;
+      color: var(--text-muted);
+    }
+
+    /* Fallback native audio */
     audio.studio-audio {
       width: 100%;
       height: 38px;
-      border-radius: var(--radius-sm);
+      border-radius: 6px;
       outline: none;
     }
 
@@ -625,26 +790,33 @@
     .spectrogram-card {
       background: var(--bg-card);
       border: 1px solid var(--border-subtle);
-      border-radius: var(--radius-md);
+      border-radius: 12px;
       overflow: hidden;
+      box-shadow: var(--shadow-card);
+      transition: background-color 0.25s ease, border-color 0.25s ease;
     }
 
     .spectrogram-header {
-      padding: 10px 16px;
+      padding: 12px 18px;
       border-bottom: 1px solid var(--border-subtle);
       display: flex;
       align-items: center;
       justify-content: space-between;
-      background: rgba(18, 22, 35, 0.6);
+      background: var(--bg-surface);
     }
 
     .spectrogram-label {
-      font-size: 11.5px;
-      font-weight: 600;
+      font-size: 12px;
+      font-weight: 700;
       text-transform: uppercase;
       letter-spacing: 0.5px;
       color: var(--text-muted);
+      display: flex;
+      align-items: center;
+      gap: 6px;
     }
+
+    .spectrogram-label svg { width: 14px; height: 14px; color: var(--accent-primary); }
 
     .spectrogram-img {
       width: 100%;
@@ -668,13 +840,15 @@
     .metric-cell {
       background: var(--bg-card);
       border: 1px solid var(--border-subtle);
-      border-radius: var(--radius-md);
-      padding: 14px;
+      border-radius: 12px;
+      padding: 15px;
+      box-shadow: var(--shadow-card);
+      transition: background-color 0.25s ease, border-color 0.25s ease;
     }
 
     .metric-title {
-      font-size: 10.5px;
-      font-weight: 600;
+      font-size: 11px;
+      font-weight: 700;
       text-transform: uppercase;
       letter-spacing: 0.6px;
       color: var(--text-dim);
@@ -682,9 +856,9 @@
     }
 
     .metric-val {
-      font-family: var(--font-mono);
-      font-size: 16px;
-      font-weight: 600;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 17px;
+      font-weight: 700;
       color: var(--text-main);
     }
 
@@ -693,9 +867,9 @@
     }
 
     .metric-sub {
-      font-size: 10px;
+      font-size: 10.5px;
       color: var(--text-dim);
-      margin-top: 2px;
+      margin-top: 3px;
     }
 
     /* Comparison Multi-Track View */
@@ -708,23 +882,25 @@
     .comparison-track {
       background: var(--bg-card);
       border: 1px solid var(--border-subtle);
-      border-radius: var(--radius-md);
-      padding: 12px 16px;
+      border-radius: 12px;
+      padding: 14px 18px;
       display: flex;
       flex-direction: column;
-      gap: 8px;
+      gap: 10px;
+      box-shadow: var(--shadow-card);
+      transition: background-color 0.25s ease, border-color 0.25s ease;
     }
 
     .comparison-track.track-lora {
-      border-left: 3px solid var(--accent-primary);
+      border-left: 4px solid var(--accent-primary);
     }
 
     .comparison-track.track-base {
-      border-left: 3px solid var(--status-warning);
+      border-left: 4px solid var(--status-warning);
     }
 
     .comparison-track.track-real {
-      border-left: 3px solid var(--status-success);
+      border-left: 4px solid var(--status-success);
     }
 
     .track-header {
@@ -733,10 +909,23 @@
       justify-content: space-between;
     }
 
+    .track-name-title {
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      font-size: 13.5px;
+      font-weight: 700;
+      color: var(--text-main);
+    }
+
+    .track-name-desc {
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+
     .track-tag {
+      font-family: 'JetBrains Mono', monospace;
       font-size: 11px;
       font-weight: 600;
-      padding: 2px 8px;
+      padding: 2px 9px;
       border-radius: 4px;
     }
 
@@ -751,11 +940,12 @@
       right: 24px;
       background: var(--bg-surface);
       border: 1px solid var(--border-strong);
-      border-radius: var(--radius-md);
+      border-radius: 10px;
       padding: 12px 18px;
       font-size: 13px;
+      font-weight: 500;
       color: var(--text-main);
-      box-shadow: 0 10px 30px rgba(0,0,0,0.6);
+      box-shadow: var(--shadow-soft);
       transform: translateY(20px);
       opacity: 0;
       pointer-events: none;
@@ -800,18 +990,23 @@
     <div class="header-content">
       <div class="brand-group">
         <div class="brand-icon">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M9 18V5l12-2v13"></path>
-            <circle cx="6" cy="18" r="3"></circle>
-            <circle cx="18" cy="16" r="3"></circle>
-          </svg>
+          <i data-lucide="music-2"></i>
         </div>
-        <div class="brand-text">MusicGen<span>-VN</span></div>
+        <div class="brand-text">MusicGen<span>-VN</span> Studio</div>
       </div>
-      <div class="header-tags">
-        <span class="tag-badge active">LoRA Adapter (r=16, α=32)</span>
-        <span class="tag-badge">32 kHz · EnCodec</span>
-        <span class="tag-badge">RTF ≤ 0.7</span>
+
+      <div class="header-actions">
+        <div class="header-tags">
+          <span class="tag-badge active">LoRA Adapter (r=16, α=32)</span>
+          <span class="tag-badge">32 kHz · EnCodec</span>
+          <span class="tag-badge">RTF ≤ 0.70</span>
+        </div>
+
+        <!-- Dark / Light Theme Toggle -->
+        <button type="button" class="theme-toggle-btn" id="themeToggleBtn" title="Chuyển chế độ Sáng / Tối" aria-label="Toggle Theme">
+          <i data-lucide="sun" class="icon-sun"></i>
+          <i data-lucide="moon" class="icon-moon"></i>
+        </button>
       </div>
     </div>
   </header>
@@ -823,17 +1018,7 @@
     <section class="studio-card">
       <div class="card-header">
         <span class="card-title">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <line x1="4" y1="21" x2="4" y2="14"></line>
-            <line x1="4" y1="10" x2="4" y2="3"></line>
-            <line x1="12" y1="21" x2="12" y2="12"></line>
-            <line x1="12" y1="8" x2="12" y2="3"></line>
-            <line x1="20" y1="21" x2="20" y2="16"></line>
-            <line x1="20" y1="12" x2="20" y2="3"></line>
-            <line x1="1" y1="14" x2="7" y2="14"></line>
-            <line x1="9" y1="8" x2="15" y2="8"></line>
-            <line x1="17" y1="16" x2="23" y2="16"></line>
-          </svg>
+          <i data-lucide="sliders-horizontal"></i>
           Tham Số Sinh Âm Nhạc
         </span>
       </div>
@@ -868,9 +1053,9 @@
           <div class="form-label">Nhạc cụ</div>
           <div class="select-wrap">
             <select id="instrumentSelect" class="studio-select">
-              <option value="Đàn Tranh">Đàn Tranh (Zither)</option>
+              <option value="Đàn Tranh">Đàn Tranh (16-string Zither)</option>
               <option value="Đàn Bầu">Đàn Bầu (Monochord)</option>
-              <option value="Sáo Trúc">Sáo Trúc (Flute)</option>
+              <option value="Sáo Trúc">Sáo Trúc (Bamboo Flute)</option>
             </select>
           </div>
         </div>
@@ -924,15 +1109,16 @@
 
       <!-- Generate Submit Button -->
       <button type="button" class="btn-submit" id="generateBtn" onclick="handleGenerate()">
-        <svg id="generateIcon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-          <polygon points="5 3 19 12 5 21 5 3"></polygon>
-        </svg>
+        <i data-lucide="sparkles" id="generateIcon"></i>
         <span id="generateBtnText">Tạo âm thanh (Ctrl+Enter)</span>
       </button>
 
       <!-- Presets Library -->
       <div class="presets-wrap">
-        <div class="presets-title">Thư viện Prompt Mẫu (Presets)</div>
+        <div class="presets-title">
+          <i data-lucide="bookmark"></i>
+          Thư viện Prompt Mẫu (Presets)
+        </div>
         <div class="preset-list" id="presetListContainer">
           <!-- Populated by JS -->
         </div>
@@ -945,11 +1131,7 @@
       <!-- State 1: Empty -->
       <div class="studio-card state-empty" id="viewEmpty">
         <div class="empty-graphic">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M9 18V5l12-2v13"></path>
-            <circle cx="6" cy="18" r="3"></circle>
-            <circle cx="18" cy="16" r="3"></circle>
-          </svg>
+          <i data-lucide="music"></i>
         </div>
         <div class="empty-headline">Sẵn Sàng Sinh Nhạc</div>
         <div class="empty-hint">Chọn một gợi ý nhanh hoặc nhập prompt mô tả giai điệu nhạc cụ dân tộc Việt Nam để bắt đầu.</div>
@@ -964,25 +1146,34 @@
       <!-- State 3: Result View -->
       <div class="state-result" id="viewResult">
 
-        <!-- Single Track Audio Player -->
+        <!-- Single Track Audio Player with Interactive WaveSurfer -->
         <div class="player-card" id="singleTrackPlayer">
           <div class="player-top-row">
             <div class="player-meta">
-              <div class="player-title" id="resTrackTitle">Đàn Tranh — [rung_can]</div>
+              <div class="player-title" id="resTrackTitle">Đàn Tranh · [rung_can] — MusicGen-VN (LoRA)</div>
               <div class="player-subtitle" id="resTrackSub">32,000 Hz · 16-bit PCM · EnCodec Native</div>
             </div>
             <div class="player-actions">
               <a id="resDownloadBtn" class="btn-icon" download="musicgen_vn_audio.wav">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
-                  <polyline points="7 10 12 15 17 10"></polyline>
-                  <line x1="12" y1="15" x2="12" y2="3"></line>
-                </svg>
+                <i data-lucide="download"></i>
                 Tải WAV
               </a>
             </div>
           </div>
-          <audio id="nativeAudioPlayer" class="studio-audio" controls preload="auto"></audio>
+
+          <!-- WaveSurfer Audio Waveform Player -->
+          <div class="waveform-visualizer-box" id="waveformBox">
+            <div class="waveform-canvas-wrap" id="waveformContainer"></div>
+            <div class="waveform-controls">
+              <button type="button" class="play-pause-btn" id="wavePlayBtn" onclick="toggleWavePlay()">
+                <i data-lucide="play" id="wavePlayIcon"></i>
+              </button>
+              <span class="time-tracker" id="waveTimeDisplay">0:00 / 0:04</span>
+            </div>
+          </div>
+
+          <!-- Native Audio Fallback (hidden by default unless wavesurfer is unavailable) -->
+          <audio id="nativeAudioPlayer" class="studio-audio" controls preload="auto" style="display:none;"></audio>
         </div>
 
         <!-- Multi-Track Comparison View (A/B/C Test) -->
@@ -991,8 +1182,8 @@
           <div class="comparison-track track-lora">
             <div class="track-header">
               <div>
-                <strong>MusicGen-VN (LoRA Adapter)</strong>
-                <div style="font-size:11px;color:var(--text-muted);">Âm sắc dân tộc chuẩn, luyến láy rõ nét</div>
+                <div class="track-name-title">MusicGen-VN (LoRA Adapter)</div>
+                <div class="track-name-desc">Âm sắc dân tộc chuẩn, luyến láy rõ nét</div>
               </div>
               <span class="track-tag tag-lora">LoRA</span>
             </div>
@@ -1003,8 +1194,8 @@
           <div class="comparison-track track-base">
             <div class="track-header">
               <div>
-                <strong>Baseline Zero-shot (Meta gốc)</strong>
-                <div style="font-size:11px;color:var(--text-muted);">Chưa tinh chỉnh, thiếu âm hưởng nhạc cụ dân tộc</div>
+                <div class="track-name-title">Baseline Zero-shot (Meta gốc)</div>
+                <div class="track-name-desc">Chưa tinh chỉnh, thiếu âm hưởng nhạc cụ dân tộc</div>
               </div>
               <span class="track-tag tag-base">Base</span>
             </div>
@@ -1015,8 +1206,8 @@
           <div class="comparison-track track-real">
             <div class="track-header">
               <div>
-                <strong>Clip Thật (Training Reference)</strong>
-                <div style="font-size:11px;color:var(--text-muted);">Thu âm thực tế từ tập dữ liệu đối chứng</div>
+                <div class="track-name-title">Clip Thật (Training Reference)</div>
+                <div class="track-name-desc">Thu âm thực tế từ tập dữ liệu đối chứng</div>
               </div>
               <span class="track-tag tag-real">Reference</span>
             </div>
@@ -1027,7 +1218,10 @@
         <!-- Mel Spectrogram Visualizer -->
         <div class="spectrogram-card">
           <div class="spectrogram-header">
-            <span class="spectrogram-label">Trực Quan Hóa Phổ Âm (Mel-Spectrogram)</span>
+            <span class="spectrogram-label">
+              <i data-lucide="activity"></i>
+              Trực Quan Hóa Phổ Âm (Mel-Spectrogram)
+            </span>
             <span id="specModeBadge" class="tag-badge active">LoRA Inference</span>
           </div>
           <img id="spectrogramImage" class="spectrogram-img" alt="Mel-Spectrogram" />
@@ -1076,12 +1270,52 @@
 
 <!-- =========================================================
      Application Logic
-========================================================= -->
+========================================================= */
+-->
 <script>
   let currentMode = "lora";
   let isGenerating = false;
+  let activeWaveSurfer = null;
 
-  // Static fallback presets matching thesis benchmarks
+  // -------------------------------------------------------------
+  // Theme Toggle (Dark / Light) with Persistence
+  // -------------------------------------------------------------
+  function initTheme() {
+    const savedTheme = localStorage.getItem("musicgen_vn_theme") ||
+      (window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
+    applyTheme(savedTheme);
+
+    const themeToggleBtn = document.getElementById("themeToggleBtn");
+    themeToggleBtn.addEventListener("click", () => {
+      const current = document.documentElement.getAttribute("data-theme") || "dark";
+      const nextTheme = current === "dark" ? "light" : "dark";
+      applyTheme(nextTheme);
+      showToast(`Chế độ giao diện: ${nextTheme === "dark" ? "Tối (Dark)" : "Sáng (Light)"}`, "info");
+    });
+  }
+
+  function applyTheme(theme) {
+    document.documentElement.setAttribute("data-theme", theme);
+    localStorage.setItem("musicgen_vn_theme", theme);
+
+    // If WaveSurfer is loaded, update waveform colors
+    if (activeWaveSurfer) {
+      const isDark = (theme === "dark");
+      activeWaveSurfer.setOptions({
+        waveColor: isDark ? "#3730a3" : "#cbd5e1",
+        progressColor: isDark ? "#818cf8" : "#6366f1",
+        cursorColor: isDark ? "#c084fc" : "#4f46e5",
+      });
+    }
+
+    if (window.lucide) {
+      lucide.createIcons();
+    }
+  }
+
+  // -------------------------------------------------------------
+  // Presets Library
+  // -------------------------------------------------------------
   const PRESETS_LIBRARY = [
     {
       label: "Đàn Tranh — Nhẹ nhàng",
@@ -1171,7 +1405,7 @@
       segButtons.forEach((b) => b.classList.remove("active"));
       btn.classList.add("active");
       currentMode = btn.getAttribute("data-mode");
-      showToast(`Chuyển chế độ: ${btn.textContent}`, "info");
+      showToast(`Chế độ: ${btn.textContent}`, "info");
     });
   });
 
@@ -1235,7 +1469,7 @@
         return;
       }
     } catch (e) {
-      // server offline -> use static
+      // offline fallback
     }
     renderPresets(PRESETS_LIBRARY);
   }
@@ -1247,6 +1481,89 @@
     document.getElementById("viewEmpty").style.display = (state === "empty") ? "flex" : "none";
     document.getElementById("viewLoading").style.display = (state === "loading") ? "flex" : "none";
     document.getElementById("viewResult").style.display = (state === "result") ? "flex" : "none";
+  }
+
+  // -------------------------------------------------------------
+  // WaveSurfer Audio Player Management
+  // -------------------------------------------------------------
+  function formatTime(seconds) {
+    const mins = Math.floor(seconds / 60);
+    const secs = Math.floor(seconds % 60);
+    return `${mins}:${secs < 10 ? "0" : ""}${secs}`;
+  }
+
+  function setupWaveSurfer(audioUrl) {
+    const container = document.getElementById("waveformContainer");
+    const nativePlayer = document.getElementById("nativeAudioPlayer");
+    const waveBox = document.getElementById("waveformBox");
+
+    if (window.WaveSurfer) {
+      waveBox.style.display = "flex";
+      nativePlayer.style.display = "none";
+
+      if (activeWaveSurfer) {
+        activeWaveSurfer.destroy();
+        activeWaveSurfer = null;
+      }
+
+      const isDark = (document.documentElement.getAttribute("data-theme") || "dark") === "dark";
+
+      activeWaveSurfer = WaveSurfer.create({
+        container: container,
+        waveColor: isDark ? "#3730a3" : "#cbd5e1",
+        progressColor: isDark ? "#818cf8" : "#6366f1",
+        cursorColor: isDark ? "#c084fc" : "#4f46e5",
+        cursorWidth: 2,
+        barWidth: 3,
+        barRadius: 3,
+        barGap: 2,
+        height: 64,
+        normalize: true,
+        url: audioUrl,
+      });
+
+      const playIcon = document.getElementById("wavePlayIcon");
+      const timeDisplay = document.getElementById("waveTimeDisplay");
+
+      activeWaveSurfer.on("ready", (duration) => {
+        timeDisplay.textContent = `0:00 / ${formatTime(duration)}`;
+        updateWavePlayButton(false);
+      });
+
+      activeWaveSurfer.on("audioprocess", (currentTime) => {
+        const total = activeWaveSurfer.getDuration() || 0;
+        timeDisplay.textContent = `${formatTime(currentTime)} / ${formatTime(total)}`;
+      });
+
+      activeWaveSurfer.on("finish", () => {
+        updateWavePlayButton(false);
+        activeWaveSurfer.seekTo(0);
+      });
+
+      activeWaveSurfer.on("play", () => updateWavePlayButton(true));
+      activeWaveSurfer.on("pause", () => updateWavePlayButton(false));
+
+    } else {
+      // Fallback to standard HTML5 audio element
+      waveBox.style.display = "none";
+      nativePlayer.style.display = "block";
+      nativePlayer.src = audioUrl;
+      nativePlayer.load();
+    }
+  }
+
+  function toggleWavePlay() {
+    if (activeWaveSurfer) {
+      activeWaveSurfer.playPause();
+    }
+  }
+
+  function updateWavePlayButton(isPlaying) {
+    const btn = document.getElementById("wavePlayBtn");
+    if (btn) {
+      btn.innerHTML = isPlaying ? '<i data-lucide="pause"></i>' : '<i data-lucide="play"></i>';
+      if (window.lucide) lucide.createIcons();
+    }
   }
 
   // -------------------------------------------------------------
@@ -1318,6 +1635,7 @@
       isGenerating = false;
       btn.disabled = false;
       document.getElementById("generateBtnText").textContent = "Tạo âm thanh (Ctrl+Enter)";
+      if (window.lucide) lucide.createIcons();
     }
   }
 
@@ -1351,9 +1669,8 @@
       singlePlayerWrap.style.display = "flex";
       compGroup.style.display = "none";
 
-      const player = document.getElementById("nativeAudioPlayer");
-      player.src = data.audio_url;
-      player.load();
+      // Setup WaveSurfer interactive waveform
+      setupWaveSurfer(data.audio_url);
 
       document.getElementById("resTrackTitle").textContent =
         `${payload.instrument} · ${payload.technique} — ${data.model_mode}`;
@@ -1377,6 +1694,8 @@
 
     document.getElementById("mDurVal").textContent = `${data.duration_generated.toFixed(1)}s`;
     document.getElementById("mLatencyVal").textContent = `${data.inference_time.toFixed(2)}s`;
+
+    if (window.lucide) lucide.createIcons();
   }
 
   // -------------------------------------------------------------
@@ -1394,8 +1713,10 @@
   }
 
   // Initialization
+  initTheme();
   loadPresetsFromApi();
   setViewState("empty");
+  if (window.lucide) lucide.createIcons();
 </script>
 </body>
 </html>
