@@ -60,6 +60,8 @@ data/raw/
 data/processed/
 data/exports/
 data/cache/
+data/*.zip
+*.zip
 audio_cache/
 outputs/
 *.npy
