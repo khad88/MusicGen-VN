@@ -100,6 +100,14 @@ divergences listed above before relying on it.
 # CLI: download + process one YouTube video into a 4s-segment dataset
 .venv/bin/python src/build_dataset_youtube.py --url "https://youtu.be/VIDEO_ID" --instrument sao_truc
 
+# Rebuild data/processed/<instrument>/<source>/ from an AudioFolder export (e.g. a snapshot of the HF
+# dataset) when the original processed folders aren't on this machine; never overwrites existing sources
+.venv/bin/python src/import_hf_export.py --export data/hf_snapshot/<export_dir>
+
+# Auto-review pending clips by harmonic-energy ratio (only with the data owner's consent; records are
+# marked review_method="auto_harmonic_filter"). Excluded sources live in data/excluded/ (moved, not deleted).
+.venv/bin/python src/auto_review.py --input data/processed/<instrument>/<video_id> --min-ratio 0.72
+
 # Add features v3 (F0 contour + melodic attributes) to already-processed sources; no re-cutting,
 # captions/review decisions/splits untouched; snapshot-compare-write with backup
 .venv/bin/python src/refresh_features.py --all
