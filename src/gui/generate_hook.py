@@ -1,95 +1,49 @@
 """
-generate_hook.py — Bridge between Web UI and MusicGen-VN model.
+generate_hook.py — Programmatic entry point (CLI / notebook) to the same engine the Web Studio uses.
 
-Usage modes:
-  1. LOCAL / MOCK mode: Uses precomputed outputs from notebooks/run1_lora_baseline_no_f0
-     or synthesizes timbre-accurate waveforms.
-  2. KAGGLE / INFERENCE mode: Directly connects to `generate_musicgen_vn()`
-     defined in notebooks/LoRA_MusicGen_VN.ipynb or run1_lora_baseline_no_f0.ipynb.
+    from generate_hook import generate
+    audio, sr, elapsed = generate("dan_bau", f0_hz=262.0)
 """
 from __future__ import annotations
 
-import base64
-import io
-import time
-from pathlib import Path
-from typing import Any, Dict, Optional, Tuple
+from typing import Optional, Sequence, Tuple, Union
 
-import app as gui_core
+import numpy as np
 
-SAMPLE_RATE = 32_000  # EnCodec native sample rate
-
-# Flag toggled when running inside Kaggle kernel with weights loaded
-USE_REAL_MODEL = False
-_model_fn = None
-
-
-def register_model_generator(fn):
-    """Register the notebook's generate_musicgen_vn function at runtime."""
-    global USE_REAL_MODEL, _model_fn
-    _model_fn = fn
-    USE_REAL_MODEL = True
+from model_engine import ENGINE, INSTRUMENT_CAPTIONS
 
 
 def generate(
-    prompt: str,
-    instrument: str = "Đàn Tranh",
-    technique: str = "[rung_can]",
+    instrument: str = "dan_bau",
+    prompt: Optional[str] = None,
+    *,
+    use_lora: bool = True,
     duration: float = 4.0,
     cfg_scale: float = 3.5,
-    mode: str = "lora",
-) -> Dict[str, Any]:
-    """
-    Main generation interface called by FastAPI or CLI.
-    If real model is registered, executes inference via PyTorch.
-    Otherwise delegates to high-fidelity artifact lookup / synthesis in app.py.
-    """
-    if USE_REAL_MODEL and _model_fn is not None:
-        t0 = time.perf_counter()
-        # _model_fn signature: (prompt, duration_seconds, guidance_scale, use_lora)
-        audio, sr = _model_fn(
-            prompt=f"{instrument} {technique}: {prompt}",
-            duration_seconds=duration,
-            guidance_scale=cfg_scale,
-            use_lora=(mode == "lora"),
-        )
-        elapsed = time.perf_counter() - t0
-        rtf = elapsed / duration if duration > 0 else 0.0
+    temperature: float = 0.85,
+    top_p: float = 0.92,
+    seed: int = 0,
+    f0_hz: Union[None, float, Sequence[float]] = None,
+) -> Tuple[np.ndarray, int, float]:
+    """Return (audio, sample_rate, elapsed_seconds) from the LoRA(+F0) checkpoint or the base model."""
+    text = prompt or INSTRUMENT_CAPTIONS[instrument]
+    return ENGINE.generate(text, use_lora=use_lora, duration=duration, guidance_scale=cfg_scale,
+                           temperature=temperature, top_p=top_p, seed=seed, target_f0=f0_hz)
 
-        # Encode to WAV base64
-        buf = io.BytesIO()
-        try:
-            import soundfile as sf
-            sf.write(buf, audio, sr, format="WAV", subtype="PCM_16")
-        except ImportError:
-            import wave, struct
-            with wave.open(buf, "wb") as wf:
-                wf.setnchannels(1)
-                wf.setsampwidth(2)
-                wf.setframerate(sr)
-                packed = bytearray()
-                for s in audio:
-                    packed.extend(struct.pack("<h", int(max(-1.0, min(1.0, float(s))) * 32767)))
-                wf.writeframes(packed)
 
-        audio_b64 = base64.b64encode(buf.getvalue()).decode("utf-8")
-        spectrogram_url = gui_core._generate_spectrogram_data_url(instrument, duration)
+if __name__ == "__main__":
+    import argparse
 
-        return {
-            "audio_url": f"data:audio/wav;base64,{audio_b64}",
-            "spectrogram_url": spectrogram_url,
-            "rtf": round(rtf, 3),
-            "duration_generated": round(duration, 2),
-            "inference_time": round(elapsed, 2),
-            "model_mode": "MusicGen-VN (LoRA)" if mode == "lora" else "Base Zero-shot",
-        }
+    import soundfile as sf
 
-    # Delegate to app.py pipeline
-    return gui_core.process_generate(
-        prompt=prompt,
-        instrument=instrument,
-        technique=technique,
-        duration=duration,
-        cfg_scale=cfg_scale,
-        mode=mode,
-    )
+    ap = argparse.ArgumentParser(description="Generate one clip with MusicGen-VN")
+    ap.add_argument("--instrument", default="dan_bau", choices=sorted(INSTRUMENT_CAPTIONS))
+    ap.add_argument("--f0", type=float, default=None, help="target F0 in Hz (LoRA only)")
+    ap.add_argument("--base", action="store_true", help="use the base model (adapter disabled)")
+    ap.add_argument("--duration", type=float, default=4.0)
+    ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--out", default="musicgen_vn.wav")
+    a = ap.parse_args()
+    y, sr, t = generate(a.instrument, use_lora=not a.base, duration=a.duration, seed=a.seed, f0_hz=a.f0)
+    sf.write(a.out, y, sr)
+    print(f"{a.out}: {len(y) / sr:.2f}s in {t:.1f}s (RTF {t / a.duration:.2f})")

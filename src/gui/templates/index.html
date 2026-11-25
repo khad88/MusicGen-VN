@@ -1,322 +1,224 @@
 <!DOCTYPE html>
-<html lang="vi" data-theme="dark">
+<html lang="vi">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>MusicGen-VN Studio — Hệ Thống Sinh Âm Nhạc Dân Tộc Việt Nam</title>
-
-  <!-- Google Typography: Plus Jakarta Sans (Brand/Titles), Inter (Interface), JetBrains Mono (Telemetry) -->
+  <title>MusicGen·VN — Xưởng Âm</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
-
-  <!-- External Visual Libraries -->
-  <script src="https://unpkg.com/lucide@latest"></script>
-  <script src="https://unpkg.com/wavesurfer.js@7"></script>
-
-  <!-- Modular Stylesheet -->
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500;1,600&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/static/css/style.css" />
-
-  <!-- Modular Application Engine -->
   <script src="/static/js/app.js" defer></script>
 </head>
 <body>
-<div class="layout-wrapper">
 
-  <!-- ========================================================================
-       1. Top Navigation Bar & Brand Header
-       ======================================================================== -->
-  <header class="site-header">
-    <div class="header-content">
-      <div class="brand-group">
-        <div class="brand-icon">
-          <i data-lucide="music-2"></i>
-        </div>
-        <div class="brand-text">MusicGen<span>-VN</span> Studio</div>
-      </div>
+<!-- SVG sprite: instrument glyphs + UI icons -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="g-dan_bau" viewBox="0 0 120 60">
+      <path d="M8 40 H104 a6 6 0 0 1 0 8 H8 a4 4 0 0 1 0-8z" fill="none" stroke="currentColor" stroke-width="2"/>
+      <path d="M16 40 L104 38" stroke="currentColor" stroke-width="1" opacity=".7"/>
+      <path d="M96 40 C96 22 92 12 86 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+      <ellipse cx="96" cy="32" rx="7" ry="8" fill="none" stroke="currentColor" stroke-width="2"/>
+      <circle cx="18" cy="44" r="1.6" fill="currentColor"/>
+    </symbol>
+    <symbol id="g-dan_tranh" viewBox="0 0 120 60">
+      <path d="M6 44 L112 18 L114 26 L10 52z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
+      <g stroke="currentColor" stroke-width=".9" opacity=".75">
+        <path d="M14 46 L108 22"/><path d="M15 48 L109 24"/><path d="M16 50 L110 26"/>
+      </g>
+      <g fill="currentColor"><path d="M40 39 l3-6 3 5z"/><path d="M58 35 l3-6 3 5z"/><path d="M76 31 l3-6 3 5z"/><path d="M94 27 l3-6 3 5z"/></g>
+    </symbol>
+    <symbol id="g-sao_truc" viewBox="0 0 120 60">
+      <rect x="6" y="26" width="108" height="9" rx="4.5" fill="none" stroke="currentColor" stroke-width="2"/>
+      <path d="M30 26 v9 M92 26 v9" stroke="currentColor" stroke-width="1" opacity=".5"/>
+      <g fill="currentColor"><circle cx="20" cy="30.5" r="2"/><circle cx="48" cy="30.5" r="1.7"/><circle cx="57" cy="30.5" r="1.7"/><circle cx="66" cy="30.5" r="1.7"/><circle cx="75" cy="30.5" r="1.7"/><circle cx="84" cy="30.5" r="1.7"/></g>
+    </symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5z" fill="currentColor"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" fill="currentColor"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19.5h14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-dice" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3.5" fill="none" stroke="currentColor" stroke-width="1.7"/><g fill="currentColor"><circle cx="9" cy="9" r="1.4"/><circle cx="15" cy="15" r="1.4"/><circle cx="15" cy="9" r="1.4"/><circle cx="9" cy="15" r="1.4"/></g></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M19.5 14.5A8 8 0 0 1 9.5 4.5a8 8 0 1 0 10 10z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></symbol>
+    <symbol id="i-reset" viewBox="0 0 24 24"><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3M4.5 4.5v4h4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-chev-l" viewBox="0 0 24 24"><path d="M14.5 6 8.5 12l6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-chev-r" viewBox="0 0 24 24"><path d="m9.5 6 6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  </defs>
+</svg>
 
-      <div class="header-actions">
-        <div class="header-tags">
-          <span class="tag-badge active">LoRA Adapter (r=16, α=32)</span>
-          <span class="tag-badge">32 kHz · EnCodec</span>
-          <span class="tag-badge">RTF ≤ 0.70</span>
-        </div>
-
-        <!-- Dark / Light Theme Toggle -->
-        <button type="button" class="theme-toggle-btn" id="themeToggleBtn" title="Chuyển chế độ Sáng / Tối" aria-label="Toggle Theme">
-          <i data-lucide="sun" class="icon-sun"></i>
-          <i data-lucide="moon" class="icon-moon"></i>
-        </button>
+<header class="masthead">
+  <div class="strings" id="strings" aria-hidden="true"></div>
+  <div class="masthead-inner">
+    <div class="brand">
+      <span class="seal" aria-hidden="true">樂</span>
+      <div>
+        <h1>MusicGen<em>·VN</em> <span class="brand-sub">Xưởng Âm</span></h1>
+        <p class="tagline">Sinh âm thanh đàn bầu, đàn tranh, sáo trúc từ <span class="mono">facebook/musicgen-small</span> + LoRA + điều kiện cao độ F0</p>
       </div>
     </div>
-  </header>
-
-  <!-- ========================================================================
-       2. Main Workspace Layout
-       ======================================================================== -->
-  <main class="main-container">
-
-    <!-- ----------------------------------------------------------------------
-         2.1. Left Column: Control Deck & Presets
-         ---------------------------------------------------------------------- -->
-    <aside class="studio-card">
-      <div class="card-header">
-        <span class="card-title">
-          <i data-lucide="sliders-horizontal"></i>
-          Tham số sinh âm nhạc
-        </span>
+    <div class="masthead-actions">
+      <div class="engine-pill" id="enginePill" data-state="idle">
+        <span class="dot"></span><span id="engineText">Đang kết nối…</span>
       </div>
-
-      <!-- Segmented Mode Control (LoRA vs Base Zero-shot vs Compare) -->
-      <div class="form-group">
-        <div class="form-label">Chế độ mô hình</div>
-        <div class="segmented-control" id="modeControl">
-          <button type="button" class="seg-btn active" data-mode="lora">LoRA (MusicGen-VN)</button>
-          <button type="button" class="seg-btn" data-mode="base_zeroshot">Zero-shot (Meta)</button>
-          <button type="button" class="seg-btn" data-mode="compare">Đối chiếu A/B/C</button>
-        </div>
-      </div>
-
-      <!-- Prompt Description Input -->
-      <div class="form-group">
-        <div class="form-label">
-          <span>Mô tả âm thanh</span>
-          <span class="value-badge" id="charCounter">0 ký tự</span>
-        </div>
-        <textarea
-          id="promptInput"
-          class="studio-input"
-          rows="3"
-          placeholder="Ví dụ: Tiếng đàn tranh du dương, chậm rãi, âm hưởng dân gian Bắc Bộ..."
-        ></textarea>
-      </div>
-
-      <!-- Instrument & Playing Technique Selectors -->
-      <div class="form-row-2col form-group">
-        <div>
-          <div class="form-label">Nhạc cụ</div>
-          <div class="select-wrap">
-            <select id="instrumentSelect" class="studio-select">
-              <option value="Đàn Tranh">Đàn Tranh (16-string Zither)</option>
-              <option value="Đàn Bầu">Đàn Bầu (Monochord)</option>
-              <option value="Sáo Trúc">Sáo Trúc (Bamboo Flute)</option>
-            </select>
-          </div>
-        </div>
-        <div>
-          <div class="form-label">Kỹ thuật diễn tấu</div>
-          <div class="select-wrap">
-            <select id="techniqueSelect" class="studio-select">
-              <option value="[rung_can]">[rung_can] Rung cần</option>
-              <option value="[uon_can]">[uon_can] Uốn cần</option>
-              <option value="[vuot_day]">[vuot_day] Vuốt dây</option>
-              <option value="[luyen_hoi]">[luyen_hoi] Luyến hơi</option>
-              <option value="[phi_ngon]">[phi_ngon] Phi ngón</option>
-            </select>
-          </div>
-        </div>
-      </div>
-
-      <!-- Guidance Scale (CFG γ) Slider -->
-      <div class="form-group">
-        <div class="form-label">
-          <span>Guidance scale (CFG γ)</span>
-          <span class="value-badge" id="cfgValBadge">3.5</span>
-        </div>
-        <input
-          type="range"
-          id="cfgSlider"
-          class="studio-slider"
-          min="1.0"
-          max="7.0"
-          step="0.5"
-          value="3.5"
-        />
-      </div>
-
-      <!-- Duration Slider -->
-      <div class="form-group">
-        <div class="form-label">
-          <span>Thời lượng sinh</span>
-          <span class="value-badge" id="durationValBadge">4.0s</span>
-        </div>
-        <input
-          type="range"
-          id="durationSlider"
-          class="studio-slider"
-          min="2.0"
-          max="15.0"
-          step="0.5"
-          value="4.0"
-        />
-      </div>
-
-      <!-- Primary Action CTA Button -->
-      <button type="button" class="btn-submit" id="generateBtn">
-        <i data-lucide="sparkles" id="generateIcon"></i>
-        <span id="generateBtnText">Tạo âm thanh (Ctrl+Enter)</span>
+      <button class="icon-btn" id="themeBtn" type="button" aria-label="Đổi giao diện sáng/tối" title="Sáng / Tối">
+        <svg class="ic ic-sun"><use href="#i-sun"/></svg><svg class="ic ic-moon"><use href="#i-moon"/></svg>
       </button>
+    </div>
+  </div>
+</header>
 
-      <!-- Presets Library (Repertoire & Benchmark Prompts) -->
-      <div class="presets-wrap">
-        <div class="presets-title">
-          <i data-lucide="bookmark"></i>
-          Thư viện mẫu âm thanh
-        </div>
-        <div class="preset-list" id="presetListContainer">
-          <!-- Populated dynamically by app.js -->
-        </div>
+<main class="workspace">
+
+  <!-- ===================== CONTROL DECK ===================== -->
+  <section class="deck" aria-label="Bàn điều khiển">
+
+    <div class="block">
+      <div class="block-head"><span class="num">00</span><h2>Mẫu nhanh</h2></div>
+      <div class="preset-row" id="presetRow"></div>
+    </div>
+
+    <div class="block">
+      <div class="block-head"><span class="num">01</span><h2>Nhạc cụ</h2></div>
+      <div class="inst-grid" id="instGrid" role="radiogroup" aria-label="Chọn nhạc cụ"></div>
+    </div>
+
+    <div class="block">
+      <div class="block-head"><span class="num">02</span><h2>Mô hình</h2></div>
+      <div class="segmented" id="modeSeg" role="radiogroup" aria-label="Chế độ mô hình">
+        <button type="button" data-mode="lora" class="on" role="radio" aria-checked="true">LoRA<small>đã tinh chỉnh</small></button>
+        <button type="button" data-mode="base" role="radio" aria-checked="false">Gốc<small>zero-shot</small></button>
+        <button type="button" data-mode="compare" role="radio" aria-checked="false">So sánh<small>LoRA · Gốc · Thật</small></button>
       </div>
-    </aside>
+    </div>
 
-    <!-- ----------------------------------------------------------------------
-         2.2. Right Column: Output Viewport & Telemetry
-         ---------------------------------------------------------------------- -->
-    <section class="output-panel">
-
-      <!-- State: Empty Ready Placeholder -->
-      <div class="studio-card state-empty" id="viewEmpty">
-        <div class="empty-graphic">
-          <i data-lucide="music"></i>
-        </div>
-        <div class="empty-headline">Sẵn sàng sinh nhạc</div>
-        <div class="empty-hint">Chọn một gợi ý nhanh hoặc nhập mô tả giai điệu nhạc cụ dân tộc Việt Nam để bắt đầu.</div>
+    <div class="block" id="f0Block">
+      <div class="block-head"><span class="num">03</span><h2>Cao độ <span class="fig">F0</span></h2><span class="head-hint" id="f0Hint">FiLM trên 24 lớp decoder</span></div>
+      <div class="chips" id="f0Chips" role="radiogroup" aria-label="Kiểu điều kiện cao độ">
+        <button type="button" data-f0="none" class="on">Tự do</button>
+        <button type="button" data-f0="note">Giữ nốt</button>
+        <button type="button" data-f0="glide">Luyến</button>
+        <button type="button" data-f0="vibrato">Rung</button>
       </div>
-
-      <!-- State: Inference In-Progress Loader -->
-      <div class="studio-card state-loading" id="viewLoading">
-        <div class="spinner-ring"></div>
-        <div class="loading-step-text" id="loadingStatusText">Đang mã hóa văn bản T5...</div>
+      <div class="f0-detail" id="f0Detail" hidden>
+        <div class="note-steppers">
+          <div class="stepper" data-target="start">
+            <span class="stepper-label" id="startLabel">Nốt</span>
+            <button type="button" class="step" data-dir="-1" aria-label="Hạ nửa cung"><svg class="ic"><use href="#i-chev-l"/></svg></button>
+            <output class="note-out"><b class="note-name">C4</b><span class="note-hz">261.6 Hz</span></output>
+            <button type="button" class="step" data-dir="1" aria-label="Nâng nửa cung"><svg class="ic"><use href="#i-chev-r"/></svg></button>
+          </div>
+          <div class="stepper" data-target="end" id="endStepper" hidden>
+            <span class="stepper-label">Đến</span>
+            <button type="button" class="step" data-dir="-1" aria-label="Hạ nửa cung"><svg class="ic"><use href="#i-chev-l"/></svg></button>
+            <output class="note-out"><b class="note-name">G4</b><span class="note-hz">392.0 Hz</span></output>
+            <button type="button" class="step" data-dir="1" aria-label="Nâng nửa cung"><svg class="ic"><use href="#i-chev-r"/></svg></button>
+          </div>
+        </div>
+        <canvas id="f0Preview" class="f0-preview" height="70" aria-label="Đường F0 mục tiêu"></canvas>
       </div>
+    </div>
 
-      <!-- State: Rendered Result View -->
-      <div class="state-result" id="viewResult">
+    <div class="block">
+      <div class="block-head"><span class="num">04</span><h2>Mô tả văn bản</h2>
+        <button type="button" class="text-btn" id="resetPromptBtn" title="Dùng lại caption huấn luyện"><svg class="ic"><use href="#i-reset"/></svg>Caption gốc</button>
+      </div>
+      <textarea id="promptInput" rows="3" maxlength="400" spellcheck="false"></textarea>
+      <p class="fine">Mô hình được huấn luyện với caption tiếng Anh cố định cho mỗi nhạc cụ. T5 của MusicGen không đọc được dấu tiếng Việt, nên hãy giữ câu mô tả gần với caption gốc.</p>
+    </div>
 
-        <!-- Single Track Audio Player with WaveSurfer Visualizer -->
-        <div class="player-card" id="singleTrackPlayer">
-          <div class="player-top-row">
-            <div class="player-meta">
-              <div class="player-title" id="resTrackTitle">Đàn Tranh · [rung_can] — MusicGen-VN (LoRA)</div>
-              <div class="player-subtitle" id="resTrackSub">32,000 Hz · 16-bit PCM · EnCodec Native</div>
-            </div>
-            <div class="player-actions">
-              <a id="resDownloadBtn" class="btn-icon" download="musicgen_vn_audio.wav">
-                <i data-lucide="download"></i>
-                Tải tệp WAV
-              </a>
-            </div>
-          </div>
+    <details class="block advanced" id="advanced">
+      <summary><span class="num">05</span><h2>Tham số lấy mẫu</h2><span class="sum-vals mono" id="advSummary"></span></summary>
+      <div class="sliders">
+        <label class="slider"><span>Thời lượng</span><input type="range" id="durIn" min="1" max="8" step="0.5" value="4" /><output class="mono" id="durOut">4.0 s</output></label>
+        <label class="slider"><span>CFG</span><input type="range" id="cfgIn" min="1" max="8" step="0.5" value="3.5" /><output class="mono" id="cfgOut">3.5</output></label>
+        <label class="slider"><span>Nhiệt độ</span><input type="range" id="tempIn" min="0.3" max="1.5" step="0.05" value="0.85" /><output class="mono" id="tempOut">0.85</output></label>
+        <label class="slider"><span>Top-p</span><input type="range" id="topPIn" min="0.5" max="1" step="0.01" value="0.92" /><output class="mono" id="topPOut">0.92</output></label>
+      </div>
+      <div class="seed-row">
+        <span>Seed</span>
+        <input type="number" id="seedIn" class="mono" min="0" placeholder="ngẫu nhiên" />
+        <button type="button" class="icon-btn small" id="diceBtn" title="Seed ngẫu nhiên"><svg class="ic"><use href="#i-dice"/></svg></button>
+        <span class="fine inline">Để trống = ngẫu nhiên. Cùng seed giúp so sánh LoRA với gốc công bằng.</span>
+      </div>
+    </details>
 
-          <!-- WaveSurfer Audio Waveform Player -->
-          <div class="waveform-visualizer-box" id="waveformBox">
-            <div class="waveform-canvas-wrap" id="waveformContainer"></div>
-            <div class="waveform-controls">
-              <button type="button" class="play-pause-btn" id="wavePlayBtn" aria-label="Phát hoặc tạm dừng">
-                <i data-lucide="play" id="wavePlayIcon"></i>
-              </button>
-              <span class="time-tracker" id="waveTimeDisplay">0:00 / 0:04</span>
-            </div>
-          </div>
+    <button type="button" class="cast-btn" id="generateBtn">
+      <span class="cast-label" id="generateLabel">Sinh âm thanh</span>
+      <span class="cast-eta mono" id="generateEta"></span>
+    </button>
+  </section>
 
-          <!-- Native Audio Fallback (Visible only if WaveSurfer fails) -->
-          <audio id="nativeAudioPlayer" class="studio-audio" controls preload="auto" style="display:none;"></audio>
+  <!-- ===================== STAGE ===================== -->
+  <section class="stage" aria-label="Kết quả" aria-live="polite">
+
+    <div class="engine-card" id="engineCard">
+      <div class="ec-item"><span>Mô hình nền</span><b class="mono" id="ecBase">—</b></div>
+      <div class="ec-item"><span>Checkpoint</span><b class="mono" id="ecCkpt">—</b></div>
+      <div class="ec-item"><span>LoRA</span><b class="mono" id="ecLora">—</b></div>
+      <div class="ec-item"><span>F0 encoder</span><b class="mono" id="ecF0">—</b></div>
+      <div class="ec-item"><span>Thiết bị</span><b class="mono" id="ecDevice">—</b></div>
+      <button type="button" class="text-btn" id="retryBtn" hidden>Nạp lại</button>
+    </div>
+
+    <div class="view view-empty" id="viewEmpty">
+      <div class="empty-art" aria-hidden="true">
+        <svg><use href="#g-dan_tranh"/></svg>
+      </div>
+      <h3>Chưa có bản nào</h3>
+      <p>Chọn nhạc cụ, đặt cao độ nếu muốn, rồi bấm <b>Sinh âm thanh</b>. Mỗi bản sinh ra kèm phổ Mel và đường F0 đo bằng pYIN để kiểm tra mô hình có theo đúng cao độ mục tiêu không.</p>
+      <p class="fine">Phím tắt: <kbd>Ctrl</kbd>+<kbd>Enter</kbd> để sinh, <kbd>Space</kbd> để phát/dừng.</p>
+    </div>
+
+    <div class="view view-loading" id="viewLoading" hidden>
+      <div class="loom" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+      <h3 id="loadingTitle">Đang sinh…</h3>
+      <p class="mono" id="loadingTimer">0.0 s</p>
+      <div class="progress"><span id="loadingBar"></span></div>
+      <p class="fine" id="loadingHint"></p>
+    </div>
+
+    <div class="view view-result" id="viewResult" hidden>
+      <div class="take-head">
+        <div>
+          <p class="eyebrow" id="takeEyebrow"></p>
+          <h3 id="takeTitle"></h3>
+          <p class="take-prompt" id="takePrompt"></p>
         </div>
+        <div class="take-tags" id="takeTags"></div>
+      </div>
+      <p class="note-banner" id="takeNote" hidden></p>
+      <div class="tracks" id="tracks"></div>
+      <div class="legend">
+        <span><i class="lg lg-meas"></i>F0 đo được (pYIN)</span>
+        <span><i class="lg lg-target"></i>F0 mục tiêu</span>
+        <label class="toggle"><input type="checkbox" id="overlayToggle" checked /> Hiện đường F0 trên phổ</label>
+      </div>
+    </div>
 
-        <!-- Multi-Track Comparison Deck (A/B/C Inspection) -->
-        <div class="comparison-group" id="comparisonTrackGroup" style="display:none;">
-          <!-- Track 1: LoRA Model -->
-          <div class="comparison-track track-lora">
-            <div class="track-header">
-              <div>
-                <div class="track-name-title">MusicGen-VN (LoRA Adapter)</div>
-                <div class="track-name-desc">Âm sắc dân tộc chuẩn, luyến láy rõ nét</div>
-              </div>
-              <span class="track-tag tag-lora">LoRA</span>
-            </div>
-            <audio id="compAudioLora" class="studio-audio" controls preload="auto"></audio>
-          </div>
+    <div class="history" id="historyBlock" hidden>
+      <div class="block-head"><span class="num">—</span><h2>Các bản đã sinh trong phiên</h2></div>
+      <ol class="history-list" id="historyList"></ol>
+    </div>
+  </section>
+</main>
 
-          <!-- Track 2: Base Zero-shot Model -->
-          <div class="comparison-track track-base">
-            <div class="track-header">
-              <div>
-                <div class="track-name-title">Baseline Zero-shot (Meta gốc)</div>
-                <div class="track-name-desc">Chưa tinh chỉnh, thiếu âm hưởng nhạc cụ dân tộc</div>
-              </div>
-              <span class="track-tag tag-base">Base</span>
-            </div>
-            <audio id="compAudioBase" class="studio-audio" controls preload="auto"></audio>
-          </div>
+<div class="toast" id="toast" role="status" hidden></div>
 
-          <!-- Track 3: Real Reference Audio -->
-          <div class="comparison-track track-real">
-            <div class="track-header">
-              <div>
-                <div class="track-name-title">Clip thật (Training Reference)</div>
-                <div class="track-name-desc">Thu âm thực tế từ tập dữ liệu đối chứng</div>
-              </div>
-              <span class="track-tag tag-real">Reference</span>
-            </div>
-            <audio id="compAudioReal" class="studio-audio" controls preload="auto"></audio>
-          </div>
-        </div>
-
-        <!-- Mel Spectrogram Acoustic Deck -->
-        <div class="spectrogram-card">
-          <div class="spectrogram-header">
-            <span class="spectrogram-label">
-              <i data-lucide="activity"></i>
-              Trực quan hóa phổ âm (Mel-Spectrogram)
-            </span>
-            <span id="specModeBadge" class="tag-badge active">LoRA Inference</span>
-          </div>
-          <img id="spectrogramImage" class="spectrogram-img" alt="Mel-Spectrogram" />
-        </div>
-
-        <!-- Telemetry & Quality Metrics Dashboard -->
-        <div class="metrics-grid">
-          <div class="metric-cell">
-            <div class="metric-title">RTF (Real-Time Factor)</div>
-            <div class="metric-val highlight" id="mRtfVal">0.580</div>
-            <div class="metric-sub">Mục tiêu đề tài: ≤ 0.700</div>
-          </div>
-          <div class="metric-cell">
-            <div class="metric-title">Thời lượng âm thanh</div>
-            <div class="metric-val" id="mDurVal">4.0s</div>
-            <div class="metric-sub">50 frames/s @ 32 kHz</div>
-          </div>
-          <div class="metric-cell">
-            <div class="metric-title">Thời gian suy luận</div>
-            <div class="metric-val" id="mLatencyVal">2.32s</div>
-            <div class="metric-sub">FP16 + KV-Cache (T4 GPU)</div>
-          </div>
-          <div class="metric-cell">
-            <div class="metric-title">Tham số huấn luyện</div>
-            <div class="metric-val" id="mParamVal">4.72M</div>
-            <div class="metric-sub">Đóng băng 98.4% mô hình gốc</div>
-          </div>
-        </div>
-
-      </div><!-- /state-result -->
-
-    </section>
-  </main>
-
-  <!-- ========================================================================
-       3. Footer
-       ======================================================================== -->
-  <footer class="site-footer">
-    Đề tài Luận văn Tốt nghiệp: <strong>Nghiên Cứu & Tinh Chỉnh LoRA MusicGen Cho Nhạc Cụ Dân Tộc Việt Nam</strong> · 2024
-  </footer>
-</div>
-
-<!-- ========================================================================
-     4. Floating Toast Notification
-     ======================================================================== -->
-<div class="toast-box" id="toastNotification">
-  <div class="toast-dot"></div>
-  <span id="toastMessage">Thông báo</span>
-</div>
-
+<template id="trackTpl">
+  <article class="track">
+    <div class="track-top">
+      <button type="button" class="play-btn" aria-label="Phát"><svg class="ic ic-play"><use href="#i-play"/></svg><svg class="ic ic-pause"><use href="#i-pause"/></svg></button>
+      <div class="track-id">
+        <span class="track-label"></span>
+        <span class="track-time mono">0:00 / 0:00</span>
+      </div>
+      <a class="icon-btn small dl" download title="Tải WAV"><svg class="ic"><use href="#i-down"/></svg></a>
+    </div>
+    <canvas class="wave" height="64"></canvas>
+    <canvas class="spec" height="150"></canvas>
+    <dl class="metrics"></dl>
+    <audio preload="auto"></audio>
+  </article>
+</template>
 </body>
 </html>

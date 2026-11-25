@@ -19,8 +19,15 @@ Code is split across two places:
   evaluation, and an inference pipeline with CFG. This is the current source of truth for all
   model/training code — there is no equivalent `.py` script for it.
 
-There is **no `src/gui/app.py`** yet, despite `GEMINI.md`/`markdown.md` referencing it as the planned
-Gradio "Web Studio" — don't assume files mentioned in those planning docs exist; verify first.
+`src/gui/` is the "Web Studio" (FastAPI + vanilla JS, not Gradio as the planning docs say). It runs the
+**real** checkpoint: `src/gui/model_engine.py` rebuilds the decoder exactly as `notebooks/run2_lora_f0_film.ipynb`
+does (`F0TrajectoryEncoder` as PEFT `modules_to_save` + LoRA r=16/α=32 on q/k/v + FiLM forward hooks on every
+decoder layer) and loads `checkpoints/musicgen_vn_lora.pt`. If the notebook's architecture changes, update
+`model_engine.py` to match or the checkpoint load fails loudly (strict unexpected/missing-key checks). There is
+no synthetic-audio fallback by design. Run with `.venv/Scripts/python src/gui/run.py` (http://localhost:7860;
+`MUSICGEN_VN_DEVICE=cpu|cuda` to force a device; default is CUDA fp16 when ≥1.3 GB VRAM is free). Generated
+WAVs go to `outputs/studio/`; A/B mode also serves the notebook's `outputs/lora_inference/*_real_ref.wav`.
+Don't assume other files mentioned in the planning docs exist; verify first.
 
 ### Planning docs vs. reality — read this before trusting any spec number
 
