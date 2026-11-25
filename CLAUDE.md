@@ -43,12 +43,16 @@ Known, verified divergences between the plan and the real code (check before ass
 - **Dataset source.** The roadmap/`markdown.md` says to use the pre-existing `NTQAI/Vietnamese-Traditional-Music`
   HF dataset. The repo does not use it anywhere — instead it builds a dataset from scratch via YouTube
   downloads + manual review, uploaded to a separate HF dataset repo
-  (`sangot2004/vietnamese-traditional-instruments`, see `notebooks/LoRA_MusicGen_VN.ipynb` cell loading
+  (`vn-traditional-instruments/vietnamese-traditional-instruments`, see `notebooks/LoRA_MusicGen_VN.ipynb` cell loading
   `HF_DATASET_ID`). This looks like a deliberate pivot, not an oversight — but thesis/docs text describing
   "the dataset" must describe this self-built one, not NTQAI.
-- **Sample rate: 32kHz, not 24kHz.** The planning docs say 24kHz throughout (and the preprocessing
-  modules' Python defaults — `audio_io.py`, `feature_extractor.py`, `dataset_writer.py` — still default
-  to `target_sr=24000`, matching the plan). But the actual CLI entry point (`build_dataset_youtube.py`)
+- **HF dataset moved and was re-exported (2026-11-25).** It now lives in the org repo
+  `vn-traditional-instruments/vietnamese-traditional-instruments` (the old `sangot2004/...` id redirects).
+  The 2026-11-25 upload has per-instrument splits, features v3 and `captions_en`. run1/run2 were trained on
+  the 2026-11-07 version — pin `revision="17b716dd8d88589ec30246e869cd00af19a2fae2"` to reproduce them.
+  Notebooks `run1_*`/`run2_*` are left untouched as records of those runs.
+- **Sample rate: 32kHz, not 24kHz.** The planning docs say 24kHz throughout (the preprocessing modules'
+  Python defaults used to be 24000 too; they are now 32000). The CLI entry point (`build_dataset_youtube.py`)
   always invokes the pipeline with `--target-sr 32000`, `export_hf_dataset.py` hard-rejects anything that
   isn't exactly 32000 Hz / mono / 128000 frames, and the training notebook confirms `facebook/musicgen-small`'s
   EnCodec natively runs at 32kHz/50 frames-per-second — so 32kHz is the *correct* value here, and the 24kHz
@@ -118,7 +122,7 @@ divergences listed above before relying on it.
 
 # Upload an exported folder to the Hugging Face Hub (requires `hf auth login` first)
 .venv/bin/hf auth login
-.venv/bin/python src/upload_hf_dataset.py --input "<export_dir>" --repo-id sangot2004/vietnamese-traditional-instruments
+.venv/bin/python src/upload_hf_dataset.py --input "<export_dir>" --repo-id vn-traditional-instruments/vietnamese-traditional-instruments
 
 # Docsify docs preview (serves docs/, auto-increments port from 3004)
 python3 docs/serve.py 3004
@@ -212,7 +216,7 @@ Run tests with `PYTHONUTF8=1` on Windows (several tests read files without an ex
 ### LoRA training notebook (`notebooks/LoRA_MusicGen_VN.ipynb`)
 
 Designed to run on Kaggle (reads `HF_TOKEN` from Kaggle Secrets; writes to `/kaggle/working/...`), not
-locally. Flow, in order: download the exported HF dataset (`sangot2004/vietnamese-traditional-instruments`)
+locally. Flow, in order: download the exported HF dataset (`vn-traditional-instruments/vietnamese-traditional-instruments`)
 → load `train`/`validation`/`test` splits from each split's `metadata.jsonl`, checking for id leakage
 across splits → load `facebook/musicgen-small`, freeze all base weights → attach `peft` `LoraConfig`
 (`r=16`, `alpha=32`, `lora_dropout=0.05`) to `model.decoder` → encode each batch's audio through the

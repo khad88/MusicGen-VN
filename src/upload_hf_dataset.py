@@ -120,7 +120,7 @@ def upload_export(api, repo_id: str, files: dict[str, Path], replace: bool = Fal
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--input", type=Path, required=True, help="Thư mục export có README.md và các split.")
-    parser.add_argument("--repo-id", required=True, help="Ví dụ sangot2004/vietnamese-traditional-instruments.")
+    parser.add_argument("--repo-id", required=True, help="Ví dụ vn-traditional-instruments/vietnamese-traditional-instruments.")
     parser.add_argument("--check-only", action="store_true", help="Chỉ kiểm tra dữ liệu tại máy; không upload, không cần đăng nhập.")
     parser.add_argument("--replace", action="store_true", help="Thay toàn bộ nội dung repo bằng bản export; giữ .gitattributes và lịch sử commit.")
     parser.add_argument("--commit-message", default="Upload reviewed Vietnamese instrument dataset")

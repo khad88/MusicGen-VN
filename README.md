@@ -70,7 +70,7 @@ Giao diện này xuất dữ liệu tại máy. Upload bằng script hiện có 
 .venv/bin/hf auth login
 .venv/bin/python src/upload_hf_dataset.py \
   --input "ĐƯỜNG_DẪN_BẢN_EXPORT" \
-  --repo-id sangot2004/vietnamese-traditional-instruments
+  --repo-id vn-traditional-instruments/vietnamese-traditional-instruments
 ```
 
 ## Kiểm tra

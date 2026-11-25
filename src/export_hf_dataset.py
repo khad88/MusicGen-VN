@@ -174,7 +174,7 @@ Các đoạn cùng nguồn được giữ trong cùng một split. Một nguồn
 
 ```python
 from datasets import load_dataset
-dataset = load_dataset("sangot2004/vietnamese-traditional-instruments")
+dataset = load_dataset("vn-traditional-instruments/vietnamese-traditional-instruments")
 ```
 
 AudioFolder liên kết `file_name` trong metadata.jsonl với WAV và tạo cột `audio`.
