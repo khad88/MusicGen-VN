@@ -46,7 +46,11 @@ class DatasetSplitsTest(TestCase):
             with (directory / "metadata.csv").open() as stream:
                 self.assertEqual({r["split"] for r in csv.DictReader(stream)}, {metadata["records"][0]["split"]})
         result = export_audiofolder(self.directories, self.root / "exported")
-        self.assertEqual(result["splits"], {"train": 3, "validation": 3, "test": 3})
+        # mỗi nguồn có 3 cửa sổ 0–4, 2–6, 4–8 s; val/test chỉ giữ cửa sổ không chồng nhau (0–4, 4–8)
+        self.assertEqual(result["splits"], {"train": 3, "validation": 2, "test": 2})
+        self.assertEqual(result["dropped_eval_overlap"], 2)
+        kept = export_audiofolder(self.directories, self.root / "exported_all", keep_eval_overlap=True)
+        self.assertEqual(kept["splits"], {"train": 3, "validation": 3, "test": 3})
 
     def test_small_collection_and_preserving_existing_assignments(self):
         groups, _, _ = splits.snapshot(self.directories)
@@ -63,6 +67,30 @@ class DatasetSplitsTest(TestCase):
         plan = splits.propose(groups)
         stats = splits.statistics(groups, plan)
         self.assertEqual([r["Tỷ lệ (%)"] for r in stats], [80, 10, 10])
+
+    def test_split_is_balanced_within_each_instrument(self):
+        # Cân toàn cục sẽ dồn 3 nguồn lớn của đàn tranh vào train và để sáo trúc lấp val/test.
+        groups = ([{"source": f"tranh{i}", "clips": n, "split": "unassigned", "instruments": "dan_tranh"}
+                   for i, n in enumerate([300, 250, 200])]
+                  + [{"source": f"sao{i}", "clips": n, "split": "unassigned", "instruments": "sao_truc"}
+                     for i, n in enumerate([40, 35, 30])])
+        plan = splits.propose(groups)
+        for instrument in ("dan_tranh", "sao_truc"):
+            mine = {plan[g["source"]] for g in groups if g["instruments"] == instrument}
+            self.assertEqual(mine, set(splits.SPLITS), instrument)
+        self.assertEqual(splits.coverage_warnings(groups, plan), [])
+        self.assertEqual(plan, splits.propose(list(reversed(groups))))
+
+    def test_coverage_warning_when_instrument_lacks_sources(self):
+        groups = [{"source": f"bau{i}", "clips": 100, "split": "unassigned", "instruments": "dan_bau"} for i in range(2)]
+        plan = splits.propose(groups)
+        # 2 nguồn không đủ cho 3 tập: không ép chia đôi, mà cảnh báo thiếu ở cả val và test
+        warnings = splits.coverage_warnings(groups, plan)
+        self.assertEqual(len(warnings), 2)
+        self.assertTrue(all("dan_bau" in w for w in warnings))
+        self.assertTrue(any("val" in w for w in warnings) and any("test" in w for w in warnings))
+        rows = splits.statistics_by_instrument(groups, plan)
+        self.assertEqual(sum(r["Số nguồn"] for r in rows), 2)
 
     def test_duplicate_source_across_folders_is_one_group(self):
         duplicate = self.root / "duplicate"

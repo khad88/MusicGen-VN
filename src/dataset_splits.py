@@ -41,11 +41,27 @@ def snapshot(directories):
 
 
 def propose(groups, ratios=(80, 10, 10), preserve=False):
+    """Đề xuất tập cho từng nguồn, cân tỷ lệ RIÊNG trong từng nhạc cụ.
+
+    Nếu cân trên toàn bộ dataset, các nguồn lớn (vd. đàn tranh) dồn hết vào train và các nguồn
+    nhỏ của một nhạc cụ khác lấp đầy val/test, khiến có nhạc cụ không có dữ liệu đánh giá
+    (run2: val/test chỉ có sáo trúc). Mỗi nhạc cụ được chia độc lập; mỗi nguồn vẫn nằm trọn một tập.
+    """
     if len(ratios) != 3 or any(not math.isfinite(v) or v < 0 for v in ratios) or sum(ratios) <= 0:
         raise ValueError("Tỷ lệ cần không âm và có tổng lớn hơn 0.")
-    total = sum(g["clips"] for g in groups)
-    if not total:
+    if not sum(g["clips"] for g in groups):
         raise ValueError("Hãy lưu kết quả nghe duyệt trước khi đề xuất chia tập.")
+    strata = {}
+    for group in groups:
+        strata.setdefault(group.get("instruments", ""), []).append(group)
+    result = {}
+    for key in sorted(strata):
+        result.update(_propose_stratum(strata[key], ratios, preserve))
+    return result
+
+
+def _propose_stratum(groups, ratios, preserve):
+    total = sum(g["clips"] for g in groups)
     targets = {s: total * r / sum(ratios) for s, r in zip(SPLITS, ratios)}
     active = [s for s in SPLITS if targets[s] > 0]
     result, counts, sources = {}, Counter(), Counter()
@@ -71,6 +87,32 @@ def propose(groups, ratios=(80, 10, 10), preserve=False):
         counts[split] += group["clips"]
         sources[split] += 1
     return result
+
+
+def statistics_by_instrument(groups, assignments=None):
+    """Số nguồn / clip đã duyệt theo (nhạc cụ, tập)."""
+    rows = {}
+    for group in groups:
+        split = (assignments or {}).get(group["source"], group["split"])
+        key = (group.get("instruments", ""), split)
+        row = rows.setdefault(key, {"Nhạc cụ": key[0], "Tập": split, "Số nguồn": 0, "Clip đã duyệt": 0})
+        row["Số nguồn"] += int(group["clips"] > 0)
+        row["Clip đã duyệt"] += group["clips"]
+    order = {s: i for i, s in enumerate((*SPLITS, "unassigned", "conflict"))}
+    return sorted(rows.values(), key=lambda r: (r["Nhạc cụ"], order.get(r["Tập"], 9)))
+
+
+def coverage_warnings(groups, assignments=None, ratios=(80, 10, 10)):
+    """Cảnh báo khi một nhạc cụ không có nguồn nào (có clip đã duyệt) trong một tập được yêu cầu."""
+    warnings = []
+    instruments = sorted({g.get("instruments", "") for g in groups if g["clips"]})
+    for instrument in instruments:
+        mine = [g for g in groups if g.get("instruments", "") == instrument and g["clips"]]
+        for split, ratio in zip(SPLITS, ratios):
+            if ratio and not any((assignments or {}).get(g["source"], g["split"]) == split for g in mine):
+                warnings.append(f"{instrument or 'không rõ'}: chưa có nguồn nào ở tập {split} "
+                                f"({len(mine)} nguồn đã duyệt; cần ít nhất {sum(1 for r in ratios if r)} nguồn độc lập).")
+    return warnings
 
 
 def statistics(groups, assignments=None):

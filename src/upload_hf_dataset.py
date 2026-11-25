@@ -22,6 +22,8 @@ import soundfile as sf
 FIELDS = {"file_name", "id", "text", "text_vi", "instrument", "source_id", "start_time_s",
           "end_time_s", "duration_s", "f0_hz", "note_en", "pitch_status", "voiced_ratio",
           "spectral_centroid_hz"}
+# Trường bổ sung mà export_hf_dataset.py có thể ghi (đường F0, thuộc tính, captions_en).
+from export_hf_dataset import OPTIONAL_EXPORT_FIELDS  # noqa: E402
 DATA_SUFFIXES = {".wav", ".flac", ".mp3", ".ogg", ".opus", ".m4a", ".webm", ".mp4",
                  ".json", ".jsonl", ".csv", ".parquet", ".arrow", ".zip", ".tar", ".gz"}
 
@@ -49,8 +51,14 @@ def validate_export(directory: Path) -> tuple[dict[str, Path], dict[str, int]]:
         if not rows:
             raise ValueError(f"Metadata rỗng: {split}")
         for row in rows:
-            if not isinstance(row, dict) or set(row) != FIELDS:
+            if not isinstance(row, dict) or not FIELDS <= set(row) <= FIELDS | OPTIONAL_EXPORT_FIELDS:
                 raise ValueError(f"Schema {split} khác bản export. Hãy chạy export_hf_dataset.py trước.")
+            captions = row.get("captions_en", [])
+            if not isinstance(captions, list) or any(not isinstance(c, str) or not c.strip() for c in captions):
+                raise ValueError(f"captions_en không hợp lệ: {row['id']}")
+            contour = row.get("f0_contour_hz")
+            if contour is not None and (not isinstance(contour, list) or len(contour) != 200):
+                raise ValueError(f"f0_contour_hz cần đúng 200 giá trị (4 s × 50 khung/s): {row['id']}")
             clip_id = row["id"]
             if not isinstance(clip_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]+", clip_id) or clip_id in ids:
                 raise ValueError(f"ID không hợp lệ hoặc trùng: {clip_id}")

@@ -52,6 +52,29 @@ class HfExportTest(unittest.TestCase):
         self.assertEqual(before, {p.name: p.read_bytes() for p in self.source.iterdir()})
         self.assertTrue((self.output / "README.md").is_file())
 
+    def test_features_and_captions_are_exported_and_accepted_by_upload_check(self):
+        import upload_hf_dataset
+        self.records[0].update(f0_contour_hz=[440.0] * 200, f0_fps=50, contour_median_hz=440.0,
+                               melodic_class="single_note", contour_class="steady", has_vibrato=False,
+                               onset_rate_hz=0.5, rms_db=-18.0, features_version=3)
+        self.save()
+        exporter.export_audiofolder([self.source], self.output)
+        row = json.loads((self.output / "train/metadata.jsonl").read_text(encoding="utf-8"))
+        self.assertEqual(len(row["f0_contour_hz"]), 200)
+        self.assertEqual(row["captions_en"][0],
+                         "A recording of the Vietnamese sao truc, a traditional bamboo flute.")
+        self.assertTrue(any("single sustained note" in c for c in row["captions_en"]))
+        self.assertIn("features v3", (self.output / "README.md").read_text(encoding="utf-8"))
+        with patch.object(upload_hf_dataset.sf, "info") as info:
+            info.return_value.samplerate, info.return_value.channels, info.return_value.frames = 32000, 1, 128000
+            files, counts = upload_hf_dataset.validate_export(self.output)
+        self.assertEqual(counts, {"train": 1})
+        # trường lạ ngoài danh sách cho phép vẫn bị chặn
+        path = self.output / "train/metadata.jsonl"
+        path.write_text(json.dumps({**row, "secret_path": "C:/x"}) + "\n", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "Schema"):
+            upload_hf_dataset.validate_export(self.output)
+
     def test_duplicate_ids_and_source_leakage_rejected(self):
         with self.assertRaisesRegex(ValueError, "trùng"):
             exporter.export_audiofolder([self.source, self.source], self.output)

@@ -100,7 +100,12 @@ divergences listed above before relying on it.
 # CLI: download + process one YouTube video into a 4s-segment dataset
 .venv/bin/python src/build_dataset_youtube.py --url "https://youtu.be/VIDEO_ID" --instrument sao_truc
 
+# Add features v3 (F0 contour + melodic attributes) to already-processed sources; no re-cutting,
+# captions/review decisions/splits untouched; snapshot-compare-write with backup
+.venv/bin/python src/refresh_features.py --all
+
 # Export approved+reviewed clips from one or more processed sources to an AudioFolder
+# (val/test keep only non-overlapping windows unless --keep-eval-overlap)
 .venv/bin/python src/export_hf_dataset.py --input data/processed/<instrument>/<video_id> --output-dir data/exports/<name>
 
 # Upload an exported folder to the Hugging Face Hub (requires `hf auth login` first)
@@ -154,6 +159,28 @@ process a video → review clips (`preprocess/review.py:apply_review`, decisions
 `reject`) → propose+confirm train/val/test splits (`dataset_splits.py`) → export selected sources
 (`export_hf_dataset.py:export_audiofolder`). `src/upload_hf_dataset.py` is a separate, explicit step that
 pushes an export folder to the Hub — nothing in the pipeline uploads automatically.
+
+### Features v3: per-frame F0 contour, melodic attributes, training captions
+
+A 4 s clip usually holds many notes, so the single median `f0_hz` doesn't describe it. Since features v3:
+- `preprocess/instruments.py` is the single source of truth for instrument names, per-instrument pYIN
+  search ranges and the legacy fixed captions; don't redefine ranges elsewhere (the notebook should read
+  the exported contour instead of re-running pYIN with its own range).
+- `preprocess/pitch_features.py` stores `f0_contour_hz` (200 values = 4 s × 50 fps, the EnCodec token
+  grid; 0 = unvoiced; cleaned of blips/isolated octave errors) plus heuristic attributes
+  (`n_notes_est`, `contour_class`, `melodic_class`, `has_vibrato`, `onset_rate_hz`, ...). All are
+  estimates (`features_status = "estimated"`). Legacy fields (`f0_hz`, `note_en`) are left untouched by
+  `refresh_features.py` because reviewed captions may quote them.
+- `preprocess/captions.py` builds `captions_en` at export: English only, no Hz numbers, always names the
+  instrument, first entry is the legacy caption; register/pace/brightness/dynamics are tertiles *within
+  each instrument*, cut points taken from the train split.
+- `dataset_splits.propose()` balances 80/10/10 **per instrument** (run2's val/test ended up sáo-trúc-only
+  because it balanced globally); `coverage_warnings()` flags instruments lacking val/test sources.
+- `upload_hf_dataset.py` requires all legacy fields and accepts only fields in
+  `export_hf_dataset.OPTIONAL_EXPORT_FIELDS` beyond them; add new export fields there.
+- `metadata.csv` skips list-valued fields; the contour lives only in `metadata.json` / `metadata.jsonl`.
+
+Run tests with `PYTHONUTF8=1` on Windows (several tests read files without an explicit encoding).
 
 ### Key invariants enforced in code (not just documented)
 

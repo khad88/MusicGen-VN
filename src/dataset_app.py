@@ -12,7 +12,8 @@ import streamlit as st
 
 from dataset_workflow import (PROJECT_DIR, clip_path, discover_datasets, export_selection,
                               load_review, process_video, save_review, review_revision)
-from dataset_splits import snapshot, propose, statistics, apply_assignments, OPTIONS
+from dataset_splits import (snapshot, propose, statistics, statistics_by_instrument, coverage_warnings,
+                            apply_assignments, OPTIONS)
 
 INSTRUMENTS = {"sao_truc": "Sáo trúc", "dan_bau": "Đàn bầu", "dan_tranh": "Đàn tranh"}
 
@@ -50,10 +51,14 @@ def split_panel(directories, data_dir, export_sources):
                                   column_config={"split": st.column_config.SelectboxColumn("Tập", options=list(OPTIONS), required=True)})
             assignments = {r["source"]: r["split"] for r in rows}
             st.dataframe(statistics(groups, assignments), hide_index=True)
+            st.write("**Theo từng nhạc cụ**")
+            st.dataframe(statistics_by_instrument(groups, assignments), hide_index=True)
             missing = [s for s, ratio in zip(("train", "val", "test"), ratios)
                        if ratio and not any(g["clips"] and assignments.get(g["source"]) == s for g in groups)]
             if missing:
                 st.warning("Chưa có clip đã duyệt trong: " + ", ".join(missing) + ". Cần thêm nguồn độc lập hoặc chỉnh phân tập.")
+            for warning in coverage_warnings(groups, assignments, ratios):
+                st.warning(warning)
             st.caption("80/10/10 là mục tiêu gần đúng; không cắt một nguồn sang nhiều tập để ép tỷ lệ.")
             if stale:
                 st.warning("Dữ liệu hoặc tùy chọn đã đổi. Bấm Đề xuất chia tập để tạo lại bản xem trước.")

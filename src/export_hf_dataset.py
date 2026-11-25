@@ -18,8 +18,32 @@ import tempfile
 
 import soundfile as sf
 
+from preprocess.captions import relative_attributes, relative_cutpoints, training_captions
+from preprocess.pitch_features import CONTOUR_FIELDS
 
-def export_audiofolder(inputs: list[Path], output: Path) -> dict:
+# Trường đặc trưng chép từ metadata sang metadata.jsonl khi có (nguồn cũ cần chạy refresh_features.py).
+FEATURE_FIELDS = (*CONTOUR_FIELDS, "rms_db", "f0_std", "f0_p10_hz", "f0_p90_hz")
+# Mọi trường ngoài bộ bắt buộc mà export có thể ghi; upload_hf_dataset.py chỉ chấp nhận các trường này.
+OPTIONAL_EXPORT_FIELDS = frozenset({*FEATURE_FIELDS, "register", "pace", "brightness", "dynamics",
+                                    "captions_en", "technique_en", "technique_status"})
+
+
+def _drop_eval_overlap(selected: list[dict]) -> tuple[list[dict], int]:
+    """Val/test chỉ giữ các cửa sổ không chồng nhau trong cùng nguồn (clip gối 50% không thêm thông tin đánh giá)."""
+    kept, dropped, last_end = [], 0, {}
+    for item in sorted(selected, key=lambda i: (i["split"], i["row"]["source_id"], i["row"]["start_time_s"])):
+        row = item["row"]
+        if item["split"] in ("validation", "test"):
+            key = (item["split"], row["source_id"])
+            if row["start_time_s"] < last_end.get(key, float("-inf")) - 1e-6:
+                dropped += 1
+                continue
+            last_end[key] = row["end_time_s"]
+        kept.append(item)
+    return kept, dropped
+
+
+def export_audiofolder(inputs: list[Path], output: Path, keep_eval_overlap: bool = False) -> dict:
     output = output.resolve()
     if output.exists():
         raise ValueError(f"Đầu ra đã tồn tại: {output}. Hãy chọn thư mục mới.")
@@ -80,10 +104,29 @@ def export_audiofolder(inputs: list[Path], output: Path) -> dict:
                 "voiced_ratio": record.get("voiced_ratio"),
                 "spectral_centroid_hz": record.get("spectral_centroid_hz"),
             }
-            serialized = json.dumps(row, ensure_ascii=False, allow_nan=False)
-            selected.append((split, audio, row["file_name"], serialized))
+            row.update({key: record[key] for key in FEATURE_FIELDS if record.get(key) is not None})
+            if record.get("technique_status") == "reviewed" and record.get("technique_en"):
+                row.update(technique_en=record["technique_en"], technique_status="reviewed")
+            selected.append({"split": split, "audio": audio, "row": row})
     if not selected:
         raise ValueError("Chưa có mẫu approved + reviewed. Nghe duyệt review.csv rồi chạy --apply-review trước.")
+
+    dropped_overlap = 0
+    if not keep_eval_overlap:
+        selected, dropped_overlap = _drop_eval_overlap(selected)
+
+    # Âm vực / tốc độ / độ sáng / cường độ là tương đối trong từng nhạc cụ; ngưỡng lấy từ TẬP TRAIN
+    # (nhạc cụ không có clip train thì lấy trên toàn bộ clip của nó) rồi áp cho mọi tập.
+    rows = [item["row"] for item in selected]
+    cuts = relative_cutpoints(item["row"] for item in selected if item["split"] == "train")
+    for instrument, fallback in relative_cutpoints(rows).items():
+        cuts.setdefault(instrument, fallback)
+    for row in rows:
+        row.update(relative_attributes(row, cuts))
+        row["captions_en"] = training_captions(row, cuts)
+    missing_features = sum("f0_contour_hz" not in r for r in rows)
+    selected = [(i["split"], i["audio"], i["row"]["file_name"],
+                 json.dumps(i["row"], ensure_ascii=False, allow_nan=False)) for i in selected]
 
     counts = dict(Counter(item[0] for item in selected))
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -95,6 +138,9 @@ def export_audiofolder(inputs: list[Path], output: Path) -> dict:
             shutil.copyfile(audio, destination)
             with (staging / split / "metadata.jsonl").open("a", encoding="utf-8") as stream:
                 stream.write(serialized + "\n")
+        cut_lines = "\n".join(
+            f"- {instrument}: " + "; ".join(f"`{field}` < {lo} / > {hi}" for field, (lo, hi) in sorted(fields.items()))
+            for instrument, fields in sorted(cuts.items())) or "- (chưa có số đo)"
         card = """---
 language:
 - en
@@ -133,7 +179,23 @@ dataset = load_dataset("sangot2004/vietnamese-traditional-instruments")
 
 AudioFolder liên kết `file_name` trong metadata.jsonl với WAV và tạo cột `audio`.
 Số giây cộng từ các clip có gối đầu không phải thời lượng bản thu độc lập.
+
+## Đường cao độ và thuộc tính (features v3, đều là ước lượng tự động)
+
+- `f0_contour_hz`: 200 giá trị F0 (Hz) cho 4 giây, 50 khung/giây — khớp lưới token EnCodec; 0 = khung vô thanh.
+  Đã làm sạch (bỏ đoạn < 60 ms, sửa lỗi nhảy quãng tám cục bộ, lọc trung vị). Dải tìm ở `f0_search_hz`.
+- `pitch_range_semitones`, `n_notes_est`, `contour_class` (steady/rising/falling/winding),
+  `melodic_class` (single_note/few_notes/melodic), `has_vibrato`, `vibrato_rate_hz`, `vibrato_extent_cents`,
+  `onset_rate_hz`, `rms_db`.
+- `register`, `pace`, `brightness`, `dynamics`: mức tương đối trong từng nhạc cụ (tam phân vị trên tập train).
+- `captions_en`: vài câu mô tả tiếng Anh sinh từ các thuộc tính trên (câu đầu là caption cố định cũ),
+  để huấn luyện với caption đa dạng thay vì một câu cho mỗi nhạc cụ.
+- Validation/test chỉ giữ các cửa sổ không chồng nhau trong cùng nguồn.
+
+Ngưỡng tam phân vị theo nhạc cụ:
+
 """
+        card += cut_lines + "\n"
         (staging / "README.md").write_text(card, encoding="utf-8")
         if output.exists():
             raise ValueError("Đầu ra vừa được tạo bởi tiến trình khác; dừng để tránh ghi đè.")
@@ -141,19 +203,25 @@ Số giây cộng từ các clip có gối đầu không phải thời lượng 
     finally:
         if staging.exists():
             shutil.rmtree(staging)
-    return {"output_dir": str(output), "exported": len(selected), "skipped": skipped, "splits": counts}
+    return {"output_dir": str(output), "exported": len(selected), "skipped": skipped, "splits": counts,
+            "dropped_eval_overlap": dropped_overlap, "missing_features": missing_features}
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--input", type=Path, nargs="+", required=True, help="Các thư mục chứa metadata.json đã duyệt.")
     parser.add_argument("--output-dir", type=Path, required=True, help="Thư mục export mới, chưa tồn tại.")
+    parser.add_argument("--keep-eval-overlap", action="store_true",
+                        help="Giữ cả các cửa sổ gối đầu trong validation/test (mặc định: bỏ, chỉ giữ cửa sổ không chồng nhau).")
     args = parser.parse_args()
     try:
-        result = export_audiofolder(args.input, args.output_dir)
+        result = export_audiofolder(args.input, args.output_dir, keep_eval_overlap=args.keep_eval_overlap)
     except (OSError, ValueError, KeyError, TypeError, sf.LibsndfileError) as exc:
         parser.exit(1, f"[Lỗi] {exc}\n")
     print(json.dumps(result, ensure_ascii=False, indent=2))
+    if result["missing_features"]:
+        print(f"[!] {result['missing_features']} clip chưa có đường F0 (features v3). "
+              "Chạy src/refresh_features.py --all rồi export lại.")
     print("Upload README.md và các thư mục split bên trong đầu ra lên gốc repository dataset.")
     return 0
 

@@ -1,7 +1,7 @@
 """Bước 1: Trích xuất và chuẩn hóa tín hiệu âm thanh số.
 
 - Tự động trích xuất âm thanh từ video/audio bằng FFmpeg.
-- Resample về chuẩn 24.000 Hz Mono (chuẩn EnCodec / MusicGen).
+- Resample về 32.000 Hz Mono (EnCodec của musicgen-small).
 - Chuẩn hóa âm lượng ITU-R BS.1770-4 ở mức -16.0 LUFS và kiểm soát clipping.
 """
 
@@ -23,12 +23,12 @@ except ImportError:
     FFMPEG_EXE = "ffmpeg"
 
 
-def extract_and_resample_audio(file_path: Path, target_sr: int = 24000) -> np.ndarray:
-    """Trích xuất luồng âm thanh từ file video/audio, chuyển về Mono 24kHz dạng float32.
+def extract_and_resample_audio(file_path: Path, target_sr: int = 32000) -> np.ndarray:
+    """Trích xuất luồng âm thanh từ file video/audio, chuyển về Mono 32kHz dạng float32.
     
     Args:
         file_path: Đường dẫn tới file video (.mp4, .mkv) hoặc audio (.wav, .mp3).
-        target_sr: Tần số lấy mẫu mục tiêu (mặc định 24000 Hz).
+        target_sr: Tần số lấy mẫu mục tiêu (mặc định 32000 Hz).
         
     Returns:
         Mảng numpy 1D float32 chứa dữ liệu âm thanh mono.
@@ -39,7 +39,7 @@ def extract_and_resample_audio(file_path: Path, target_sr: int = 24000) -> np.nd
         "-i", str(file_path),
         "-vn",                 # Bỏ video stream
         "-ac", "1",            # Trộn 2 kênh về Mono
-        "-ar", str(target_sr), # Tần số 24kHz
+        "-ar", str(target_sr), # Tần số lấy mẫu mục tiêu
         "-f", "f32le",         # Raw PCM 32-bit float
         "-"                    # Đẩy ra pipe stdout
     ]
@@ -58,7 +58,7 @@ def extract_and_resample_audio(file_path: Path, target_sr: int = 24000) -> np.nd
 
 def normalize_loudness(
     audio: np.ndarray,
-    target_sr: int = 24000,
+    target_sr: int = 32000,
     target_lufs: float = -16.0,
 ) -> np.ndarray:
     """Chuẩn hóa âm lượng theo tiêu chuẩn phát thanh ITU-R BS.1770-4 (-16 LUFS).

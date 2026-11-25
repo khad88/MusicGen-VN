@@ -1,6 +1,6 @@
 """Bước 2: Cắt phân đoạn âm thanh cố định & Lọc tĩnh lặng / Nhiễu.
 
-- Sử dụng cơ chế cửa sổ trượt (Sliding Window): 4.0 giây (96.000 mẫu ở 24kHz).
+- Sử dụng cơ chế cửa sổ trượt (Sliding Window): 4.0 giây (128.000 mẫu ở 32kHz).
 - Độ trượt bước (Hop): 2.0 giây (gối đầu 50% giúp nhân đôi dữ liệu).
 - Đo mức năng lượng RMS để lọc các đoạn khoảng lặng hoặc âm lượng quá nhỏ.
 """
@@ -27,7 +27,7 @@ class AudioSegment:
 
 def segment_and_filter(
     audio: np.ndarray,
-    target_sr: int = 24000,
+    target_sr: int = 32000,
     segment_duration: float = 4.0,
     hop_duration: float = 2.0,
     min_rms: float = 0.015,

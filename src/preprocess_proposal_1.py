@@ -50,11 +50,9 @@ from preprocess import (
     apply_review,
 )
 
-INSTRUMENTS = {
-    "sao_truc": {"en": "Vietnamese bamboo flute", "vi": "Sáo trúc", "fmin": "C3", "fmax": "C8"},
-    "dan_bau": {"en": "Dan Bau", "vi": "Đàn Bầu", "fmin": "C2", "fmax": "C6"},
-    "dan_tranh": {"en": "Dan Tranh", "vi": "Đàn Tranh", "fmin": "C2", "fmax": "C7"},
-}
+# Hồ sơ nhạc cụ (tên, dải tìm F0) lấy từ một nơi duy nhất: preprocess/instruments.py
+from preprocess.instruments import INSTRUMENTS, SAMPLE_RATE
+from preprocess.pitch_features import CONTOUR_FIELDS
 DEFAULT_INSTRUMENT = "sao_truc"
 DEFAULT_RAW_DIR = PROJECT_DIR / "data" / "raw" / DEFAULT_INSTRUMENT
 DEFAULT_OUTPUT_DIR = PROJECT_DIR / "data" / "processed" / DEFAULT_INSTRUMENT
@@ -90,8 +88,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--target-sr",
         type=int,
-        default=24000,
-        help="Tần số lấy mẫu chuẩn của MusicGen/EnCodec (mặc định: 24000 Hz).",
+        default=SAMPLE_RATE,
+        help="Tần số lấy mẫu; EnCodec của musicgen-small chạy ở 32000 Hz và bước export chỉ nhận 32000 (mặc định: 32000).",
     )
     parser.add_argument(
         "--segment-duration",
@@ -231,7 +229,7 @@ def main() -> int:
     for file_idx, file_path in enumerate(files, 1):
         print(f"\n[{file_idx}/{len(files)}] Đang xử lý: {file_path.name}")
 
-        # BƯỚC 1: Trích xuất & Chuẩn hóa 24kHz -16 LUFS
+        # BƯỚC 1: Trích xuất & chuẩn hóa -16 LUFS (sample rate theo --target-sr)
         print("  -> Bước 1: Trích xuất âm thanh và chuẩn hóa -16 LUFS...")
         t0 = time.perf_counter()
         raw_audio = extract_and_resample_audio(file_path, target_sr=args.target_sr)
@@ -271,7 +269,7 @@ def main() -> int:
             clip_name = f"{clip_id}.wav"
             clip_file_path = audio_out_dir / clip_name
 
-            # Lưu file WAV Mono 24kHz 16-bit PCM
+            # Lưu file WAV mono 16-bit PCM
             save_audio_clip(clip_file_path, seg.audio, sample_rate=args.target_sr)
 
             # Sinh prompt mô tả song ngữ
@@ -310,6 +308,8 @@ def main() -> int:
                 "technique_vi": features["technique_vi"],
                 "technique_status": features["technique_status"],
                 "rms_energy": seg.rms_energy,
+                "rms_db": features["rms_db"],
+                **{key: features[key] for key in CONTOUR_FIELDS},
                 "prompt_en": prompt_en,
                 "prompt_vi": prompt_vi,
                 "caption_status": "draft",

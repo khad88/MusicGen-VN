@@ -36,7 +36,7 @@ def review_rows(records: List[Dict[str, Any]]) -> List[Dict[str, str]]:
 
 def _csv_text(rows: List[Dict[str, Any]], fields: List[str]) -> str:
     stream = io.StringIO(newline="")
-    writer = csv.DictWriter(stream, fieldnames=fields)
+    writer = csv.DictWriter(stream, fieldnames=fields, extrasaction="ignore")
     writer.writeheader()
     writer.writerows(rows)
     return stream.getvalue()
@@ -44,7 +44,9 @@ def _csv_text(rows: List[Dict[str, Any]], fields: List[str]) -> str:
 
 def render_metadata_files(metadata: Dict[str, Any]) -> Dict[str, str]:
     records = metadata["records"]
-    fields = list(dict.fromkeys(key for record in records for key in record))
+    # metadata.csv chỉ giữ cột vô hướng; trường dạng danh sách (vd. f0_contour_hz, 200 giá trị) chỉ có trong JSON.
+    fields = list(dict.fromkeys(key for record in records for key, value in record.items()
+                                if not isinstance(value, (list, dict))))
     return {
         "metadata.json": json.dumps(metadata, ensure_ascii=False, indent=2, allow_nan=False) + "\n",
         "metadata.csv": _csv_text(records, fields),
@@ -109,7 +111,7 @@ def assign_splits(
 def export_dataset(
     records: List[Dict[str, Any]],
     output_dir: Path,
-    target_sr: int = 24000,
+    target_sr: int = 32000,
     segment_duration: float = 4.0,
     hop_duration: float = 2.0,
     target_lufs: float = -16.0,
@@ -160,7 +162,7 @@ def export_dataset(
 def save_audio_clip(
     file_path: Path,
     audio_data: Any,
-    sample_rate: int = 24000,
+    sample_rate: int = 32000,
 ) -> None:
     """Lưu phân đoạn âm thanh dưới định dạng WAV 16-bit PCM tiêu chuẩn."""
     file_path.parent.mkdir(parents=True, exist_ok=True)
