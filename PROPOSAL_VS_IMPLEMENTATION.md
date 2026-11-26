@@ -1,0 +1,104 @@
+# Proposal và thực tế: khác nhau ở đâu
+
+Cập nhật: 26/11/2026. File này ghi lại những chỗ code và kết quả đo **khác** với `docs/proposal-*.md`,
+`thesis/khung-do-an.md`, `thesis/roadmap.md` và `markdown.md`. Các file đó là khung/mục tiêu do giáo viên hướng dẫn
+đưa ra, không phải số đo. Khi viết báo cáo, lấy số từ file này và từ `metrics.json` của từng lần chạy,
+không lấy từ proposal.
+
+> Quy ước: **Đúng như proposal** · **Điều chỉnh** (làm khác, có lý do) · **Chưa làm** · **Bác bỏ bằng số đo**.
+
+## Số liệu proposal ghi nhưng chưa có code nào đo
+
+Các con số sau xuất hiện trong proposal/khung đồ án như kết quả đã đạt, nhưng **không có đoạn code nào tạo ra chúng**:
+FAD 4,65 · Top-1 nhạc cụ 88,4% · CLAP 0,398 · sai số cao độ 28,4 cent (18,6 / 24,2 / 36,8 theo quãng) ·
+tương quan quỹ đạo r = 0,91 · sai số rung 0,24 Hz · sai số uốn 18,2 cent · MOS 4,26 và 4,42 (25 người nghe) ·
+RTF 0,70 (2,8 s trên T4) · VRAM 7,8 GB · so sánh với Full Fine-tuning và AudioLDM-2 · bảng quét rank FAD/Acc ·
+4.500 cặp dữ liệu · checklist `[x]` trong `thesis/roadmap.md`.
+
+## Đề xuất 1: tiền xử lý dữ liệu
+
+| Proposal | Thực tế | Trạng thái |
+|---|---|---|
+| Dữ liệu `NTQAI/Vietnamese-Traditional-Music` | Tự thu thập từ YouTube, nghe duyệt, đưa lên HF `vn-traditional-instruments/vietnamese-traditional-instruments` | Điều chỉnh |
+| 4.500 cặp | 1.287 clip, 19 nguồn (bản 25/11/2026, revision `66201ba`) | Điều chỉnh |
+| 24 kHz | **32 kHz**: EnCodec của `musicgen-small` chạy ở 32 kHz; 24 kHz sai với model này | Điều chỉnh |
+| Cắt 4 s, gối 2 s, chuẩn hóa −16 LUFS, pYIN, spectral centroid | Như vậy | Đúng như proposal |
+| Phát hiện âm thanh bằng độ phẳng phổ, bỏ đoạn SNR < 25 dB | Lọc RMS + tỉ lệ khung có cao độ; thêm **tỉ lệ năng lượng hài âm** để loại nhạc đệm (`src/preprocess/solo_check.py`). SNR không đo được khi không có bản thu sạch | Điều chỉnh |
+| Dải pYIN 65–1.500 Hz | Theo từng nhạc cụ: đàn bầu A2–C6, đàn tranh G2–C7, sáo trúc G3–C7 (`src/preprocess/instruments.py`) | Điều chỉnh |
+| Một F0 cho mỗi clip | Lưu thêm **đường F0 200 khung** (50 khung/s) và các thuộc tính: số nốt, hướng giai điệu, rung… Một clip 4 s thường có nhiều nốt | Điều chỉnh |
+| Caption phân cấp: nốt + Hz + âm sắc + kỹ thuật | `captions_en`: câu tiếng Anh theo thuộc tính đo được, không có Hz. Kỹ thuật diễn tấu chỉ ghi khi người đã duyệt | Điều chỉnh |
+| Âm sắc sáng/trầm suy từ centroid | Chỉ dùng mức tương đối trong từng nhạc cụ (tam phân vị); không tự gán tính từ | Điều chỉnh |
+| Chia 80/10/10 theo bản thu | Theo bản thu **và theo từng nhạc cụ**. Bản đầu chia trên toàn bộ dataset nên val/test chỉ có sáo trúc | Điều chỉnh |
+| — | val/test chỉ giữ các cửa sổ không chồng nhau | Thêm |
+| Người nghe duyệt toàn bộ | Hai nguồn đàn bầu mới (`Ha3LTii7NWM`, `u8SYsMP3STo`) được **duyệt tự động** bằng tỉ lệ hài âm ≥ 0,72, theo đồng ý của nhóm; đánh dấu `review_method="auto_harmonic_filter"`. Hai video lẫn nhạc đệm (`9-4a6IHcTv0`, `dJBPWgQsgQA`) đã bị chuyển sang `data/excluded/` | Điều chỉnh |
+
+**Phân bố hiện tại** (clip / số nguồn):
+
+| | train | validation | test |
+|---|---|---|---|
+| Đàn bầu | 240 / 2 | 41 / 1 | 23 / 1 |
+| Đàn tranh | 435 / 2 | 87 / 1 | 73 / 1 |
+| Sáo trúc | 348 / 8 | 15 / 1 | 25 / 2 |
+
+Tập đánh giá còn nhỏ (thường 1 nguồn mỗi tập), nên số liệu theo từng nhạc cụ dao động nhiều.
+
+## Đề xuất 2: LoRA
+
+| Proposal | Thực tế | Trạng thái |
+|---|---|---|
+| Gắn q/v ở self-attention + k/v ở cross-attention | run1/run2 gắn q/k/v ở **cả hai** (4,7 triệu tham số). run3 làm đúng proposal qua regex `target_modules` | Đúng như proposal (từ run3) |
+| r = 16 là tối ưu (bảng FAD/Acc) | Quét r ∈ {4, 8, 16, 32} × 2 cách gắn × LR {5e-5, 1e-4, 2e-4}: mọi cấu hình chênh ≤ 0,004 val loss, tức trong mức nhiễu. Chọn **r = 4, α = 8** (786 nghìn tham số) vì nhỏ nhất | Bác bỏ bằng số đo |
+| "Đóng băng 98,4%", 4.718.592 tham số = 1,57% của 300,2 triệu | 4.718.592 là cấu hình q/k/v cả hai; bằng 1,11% decoder (426 triệu) hoặc 0,80% toàn model (589 triệu). Đoạn code ở mục 5.3 khung đồ án (4 module) chỉ cho 3.145.728 | Proposal tự mâu thuẫn |
+| LR 5e-4, 20 epoch, warmup 200 bước, RTX 3090, 4,5 giờ | LR 1e-4, cosine 6 epoch (early stopping), warmup 10%, Kaggle T4, khoảng 1 phút/epoch nhờ cache EnCodec | Điều chỉnh |
+| Dropout decoder 0,1 khi train | Tắt: đo được dropout làm hỏng mô hình (val 3,95 → 6,73) | Điều chỉnh |
+| — | Condition dropout 0,1 (cần cho CFG); chọn checkpoint theo **trung bình val loss từng nhạc cụ** | Thêm |
+
+## Đề xuất 3: Hz trong T5 + CFG
+
+| Proposal | Thực tế | Trạng thái |
+|---|---|---|
+| Ghi tên nốt + Hz vào câu cho T5 ("note C4 at 261.6 Hz") | Đã làm trong run3. Test loss có Hz và không Hz chênh < 0,001. Cao độ sinh ra không bám Hz trong câu (RPA ≈ 0,03–0,05). T5 đóng băng không hiểu con số | Bác bỏ bằng số đo |
+| CFG γ = 3,5 | Có dùng. Quét γ ∈ {1; 2; 3,5; 5} trên 3 clip/nhạc cụ: khác biệt nằm trong mức nhiễu | Đúng như proposal |
+| Lấy mẫu T = 0,85, top-p 0,92 (Phụ lục A) | **Sai với LoRA**: làm âm thanh tắt dần −16,3 dB, 13% khung im lặng. Dùng mặc định MusicGen: T = 1,0, top-k 250, không top-p (+0,2 dB, 0%) | Bác bỏ bằng số đo |
+
+## Đề xuất 4: quỹ đạo F0
+
+| Proposal | Thực tế | Trạng thái |
+|---|---|---|
+| F0(t), T = 200 khung, 50 Hz, vô thanh = 0 | Như vậy, đọc từ `f0_contour_hz` của dataset | Đúng như proposal |
+| Thang bán cung s(t), làm mượt cubic spline | `(midi − 60)/12`; spline chỉ lấp khoảng vô thanh ≤ 100 ms | Đúng như proposal |
+| 3×Conv1D k=5 + GELU + LayerNorm | Như vậy (`F0Conditioner`, 256 kênh) | Đúng như proposal |
+| FiLM + luồng K/V cao độ trong cross-attention | FiLM ±50% + 25 token cao độ nối sau token T5. Với 50 token, val loss lúc khởi tạo tăng 0,23 (loãng attention) | Điều chỉnh |
+| Token kỹ thuật `[uon_can]`, `[rung_can]`, `[vuot_day]`, `[luyen_hoi]`, `[phi_ngon]` | Chưa làm: chưa có nhãn kỹ thuật, và T5 đóng băng không học được embedding cho token mới. Chỉ ghi "with vibrato" khi đo được rung | Chưa làm |
+| r = 0,91, MOS 4,42 | **Không điều khiển được cao độ**: lợi từ F0 (val không F0 − val có F0) ≈ 0; tương quan quỹ đạo ≈ 0, RPA ≈ 0,05 (với cách lấy mẫu đúng) | Bác bỏ bằng số đo |
+| — | Thử **làm nhiễu lịch sử** (30% khung đầu vào ngẫu nhiên) để buộc dùng F0: val loss tệ hẳn (3,81 so với 3,37), lợi từ F0 âm (−0,017) | Đã thử, bác bỏ |
+
+Hướng tiếp theo cho F0: `facebook/musicgen-melody` có sẵn điều kiện giai điệu (chromagram), LoRA chỉ cần học âm sắc.
+
+## Khung đồ án: hệ thống và môi trường
+
+| Khung đồ án | Thực tế |
+|---|---|
+| FR-01: câu lệnh tiếng Việt tự do | T5 không đọc được dấu tiếng Việt; Studio dùng câu tiếng Anh. Muốn hỗ trợ tiếng Việt cần thêm bước dịch |
+| FR-03 / 3.3: đổi adapter cho từng nhạc cụ trong < 50 ms | Một adapter chung cho cả 3 nhạc cụ |
+| NFR-01: ≤ 4 s cho 4 s audio trên T4 | Khoảng 7,5 s trên T4 (RTF ≈ 1,9); khoảng 11 s trên MX570 |
+| Studio: Gradio + Wavesurfer, hai cột | FastAPI + JS thuần (`src/gui/`), phổ Mel và đường F0 vẽ trên canvas |
+| PyTorch 2.2, Transformers 4.38, PEFT 0.9 | Kaggle: PyTorch 2.11, Transformers 4.45.2, PEFT 0.13; máy cá nhân: Transformers 5.19 |
+| Phụ lục C: `python3 src/gui/app.py`, đường dẫn `/Users/dxng/...` | `python src/gui/run.py`; không phụ thuộc đường dẫn máy khác |
+
+## Kết quả đo thật (để trích trong báo cáo)
+
+**run3** (Kaggle v4, 26/11/2026; checkpoint và `metrics.json` ở `outputs/kaggle_run3_v4/`, không commit):
+
+| Test loss | Mô hình gốc | LoRA | LoRA + Hz | LoRA + F0 | LoRA + Hz + F0 |
+|---|---|---|---|---|---|
+| Đàn bầu | 3,923 | 3,849 | 3,849 | 3,847 | 3,848 |
+| Đàn tranh | 3,728 | 3,700 | 3,700 | 3,701 | 3,701 |
+| Sáo trúc | 2,750 | 2,744 | 2,744 | 2,741 | 2,742 |
+| Trung bình | 3,467 | 3,431 | 3,431 | 3,430 | 3,430 |
+
+- **Mức tắt dần** (nửa sau so với nửa đầu), lấy mẫu mặc định: LoRA +0,5 đến +1,7 dB, clip thật +1,5 dB (`outputs/kaggle_run3_v4/local_pitch_eval_default_sampling.json`).
+- **Cao độ**: RPA ≈ 0,03–0,09, tương quan quỹ đạo ≈ 0 ở mọi cấu hình, kể cả mô hình gốc.
+- **Text điều khiển âm vực**: đúng hướng với sáo trúc (+15 bán cung), nhưng mô hình gốc cũng làm được. Tốc độ: không điều khiển được.
+
+**run2** (07/11, dataset cũ, val/test chỉ sáo trúc): val 2,9008 → 2,8898; test −0,018. Ô kiểm tra F0 lệch từ −490 đến −2.600 cent.

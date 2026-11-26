@@ -1,82 +1,157 @@
-# MusicGen-VN: xây dựng dataset nhạc cụ Việt Nam
+# MusicGen-VN
 
-Pipeline thu thập audio từ YouTube, chuẩn hóa mono 32 kHz, cắt đoạn 4 giây
-gối đầu 2 giây, ước lượng cao độ pYIN và tạo caption nháp cho sáo trúc, đàn bầu,
-đàn tranh. Nghe duyệt trước khi export dữ liệu cho Hugging Face.
+Đồ án tốt nghiệp (PTIT): tinh chỉnh `facebook/musicgen-small` bằng LoRA để sinh đoạn âm thanh 4 giây của
+**đàn bầu, đàn tranh, sáo trúc** từ câu mô tả, và thử điều khiển cao độ bằng đường F0.
 
-## Chạy giao diện Streamlit
+Dự án gồm ba phần, chạy độc lập và nối với nhau qua dataset trên Hugging Face và file checkpoint:
 
-Tại thư mục dự án:
-
-```bash
-.venv/bin/python -m pip install -r requirements.txt
-.venv/bin/python -m streamlit run src/dataset_app.py
+```mermaid
+flowchart LR
+    A[YouTube] --> B["Pipeline dữ liệu<br/>src/ + Streamlit"]
+    B --> C[("HF dataset<br/>vn-traditional-instruments")]
+    C --> D["Huấn luyện LoRA<br/>notebooks/ trên Kaggle"]
+    D --> E[("checkpoint<br/>.pt + .json")]
+    E --> F["Web Studio<br/>src/gui/"]
 ```
 
-Mở địa chỉ hiện trong Terminal, thường là http://localhost:8501.
-Tải YouTube cần Deno, Node.js hoặc Bun có sẵn trên máy; FFmpeg dùng bản đi kèm
-`imageio-ffmpeg`. Bước xây dataset chạy trên CPU.
+## Trạng thái (26/11/2026)
 
-1. Dán link một video, chọn nhạc cụ rồi bấm **Xử lý video**.
-2. Chọn clip để nghe, sửa caption và quyết định `pending` / `keep` / `reject` trong bảng.
-   **Chọn giữ tất cả** chỉ đổi lựa chọn trong bảng; chưa ghi nhận đã duyệt.
-3. Nhập tên người duyệt, xác nhận đã kiểm tra các clip giữ lại.
-4. Bấm **Lưu kết quả duyệt**.
-5. Ở **Chia tập theo bản thu**, chọn tỷ lệ (mặc định 80/10/10), bấm **Đề xuất chia tập**.
-   Xem tỷ lệ thực tế và chỉnh tập của từng nguồn nếu cần, rồi **Xác nhận lưu phân tập**.
-6. Bấm **Export các nguồn đã chọn**. Danh sách nguồn nằm ở phần 3.
+| Phần | Trạng thái |
+|---|---|
+| Dataset | 1.287 clip 4 s (32 kHz mono) từ 19 bản thu; chia train/val/test theo bản thu **và** theo nhạc cụ; mỗi clip có đường F0 200 khung và caption tiếng Anh theo thuộc tính |
+| LoRA (run3) | Test loss trung bình 3,467 → **3,430** (−1,0%; đàn bầu −1,9%). r = 4 trên q/v self-attention + k/v cross-attention, chọn bằng quét tham số |
+| Điều khiển cao độ (F0) | **Chưa đạt.** FiLM, cross-attention và Hz trong câu đều không giúp mô hình bám cao độ (tương quan quỹ đạo ≈ 0) |
+| Chất lượng âm thanh | Hết lỗi tắt dần sau khi đổi cách lấy mẫu sang mặc định MusicGen (T = 1,0, top-k 250) |
+| Web Studio | Chạy được với checkpoint run3, có so sánh A/B với mô hình gốc và clip thật |
 
-Nguồn mới xử lý qua giao diện ở trạng thái `unassigned` (chưa phân tập).
-Nguồn cũ giữ nguyên phân tập; CLI tải YouTube vẫn mặc định `train`.
-Nếu toàn bộ nguồn cũ đang ở train, bỏ chọn **Giữ nguyên các nguồn đã phân tập**
-để đề xuất chia lại lần đầu. Khi đã bắt đầu huấn luyện, giữ lựa chọn này để
-các lần đề xuất sau chỉ phân bổ nguồn chưa có tập. Bạn vẫn có thể chỉnh tay trong bảng xem trước.
+Chi tiết những chỗ thực tế khác với proposal, kèm số đo: **[PROPOSAL_VS_IMPLEMENTATION.md](PROPOSAL_VS_IMPLEMENTATION.md)**.
+Các con số FAD, MOS, Top-1… trong `docs/` và `thesis/` là mục tiêu của khung đồ án, chưa có code nào đo được.
 
-Đề xuất tính theo số clip `approved` + caption `reviewed` đã lưu, không theo số video.
-Mọi clip của cùng `source_id` (tên file nguồn không có đuôi), kể cả pending/reject,
-luôn được gán cùng tập, kể cả khi xuất hiện ở nhiều thư mục xử lý.
-Thuật toán xếp nguồn lớn trước và chọn tập làm giảm sai lệch số clip; khi đủ nguồn
-sẽ dành ít nhất một nguồn đã duyệt cho mỗi tập có tỷ lệ dương.
-Đây là cách chia gần đúng, không bảo đảm nghiệm tối ưu hoặc tỷ lệ chính xác 80/10/10.
-Giao diện báo nếu một tập yêu cầu vẫn chưa có clip. Nên xem cả số nguồn và phân bố nhạc cụ.
-
-Video đăng lại hoặc trích từ cùng bản thu nhưng mang ID khác **chưa được tự nhận diện**;
-cần tránh thu trùng hoặc gán chúng cùng tập bằng tay. Clip gối đầu không tạo thêm
-thời lượng bản thu độc lập. Thêm nguồn mới không tự thay đổi phân tập đã lưu.
-
-Chỉ khi xác nhận, metadata JSON/CSV mới cập nhật (có sao lưu trong `review_backups`);
-audio và `review.csv` được giữ nguyên. Bản xem trước sẽ hết hiệu lực nếu metadata thay đổi.
-Export chặn nguồn có clip được giữ nhưng chưa phân tập, và xuất các thư mục
-`train`, `validation`, `test` tương ứng nếu có mẫu. Bản export cũ không tự cập nhật.
-Nút **Xác nhận duyệt và export** vẫn dùng được khi các nguồn đã được phân tập.
-
-Khi export, mặc định chọn nguồn đang mở cùng các nguồn đã duyệt trước đó.
-Có thể thay đổi danh sách nguồn cần gom. Chỉ mẫu `approved` + caption `reviewed`
-được xuất; các đoạn cùng nguồn phải ở cùng split. Mỗi bản export dùng thư mục mới.
-
-Nguồn đã xử lý được mở lại từ danh sách trên giao diện, không cần tải lại.
-Thay đổi trong bảng chưa lưu sẽ mất khi đổi nguồn hoặc đóng phiên trình duyệt.
-Lần xử lý lỗi được giữ lại; lần thử tiếp dùng thư mục khác để tránh ghi đè.
+## Cấu trúc repo
 
 ```text
-data/raw/<nhạc_cụ>/<video_id>/       # Audio nguồn, source.json, log xử lý
-data/processed/<nhạc_cụ>/<video_id>/ # WAV, metadata, review.csv và bản sao lưu
-data/exports/                      # AudioFolder sẵn sàng upload
+src/                      Pipeline dữ liệu (tải, cắt, đặc trưng, duyệt, chia tập, export, upload)
+  preprocess/             Các bước xử lý: audio_io, segmenter, pitch_features, captions, solo_check...
+  dataset_app.py          Giao diện Streamlit để xử lý video, nghe duyệt, chia tập, export
+  gui/                    Web Studio (FastAPI + JS thuần) chạy checkpoint thật
+notebooks/
+  run3_lora_f0_v3.ipynb   Huấn luyện + đánh giá hiện hành (Kaggle)
+  run1_*, run2_*          Bản ghi các lần chạy trước (giữ nguyên để đối chiếu)
+tests/                    Kiểm thử pipeline dữ liệu (dữ liệu tạm, không gọi mạng)
+docs/                     Tài liệu Docsify theo khung đồ án
+thesis/                   Bản thảo đồ án (.md -> .docx)
+checkpoints/              Checkpoint LoRA (không commit; run3 đặt ở checkpoints/run3/)
+data/                     Dữ liệu (không commit): raw/, processed/, exports/, excluded/
 ```
 
-Giao diện này xuất dữ liệu tại máy. Upload bằng script hiện có sau khi đã đăng nhập:
+## Cài đặt
+
+Windows dùng `.venv\Scripts\python`, macOS/Linux dùng `.venv/bin/python`.
 
 ```bash
+python -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+```
+
+Tải YouTube cần Deno, Node.js hoặc Bun trên máy; FFmpeg đi kèm `imageio-ffmpeg`.
+
+## 1. Pipeline dữ liệu
+
+### Giao diện Streamlit
+
+```bash
+.venv/bin/python -m streamlit run src/dataset_app.py      # http://localhost:8501
+```
+
+1. Dán link video, chọn nhạc cụ, bấm **Xử lý video**. Audio được cắt 4 s (bước 2 s), chuẩn hóa −16 LUFS,
+   rồi tính pYIN, đường F0 và các thuộc tính giai điệu.
+2. Nghe từng clip, sửa caption, chọn `pending` / `keep` / `reject`; nhập tên người duyệt rồi **Lưu kết quả duyệt**.
+3. **Chia tập theo bản thu**: đề xuất 80/10/10 được tính **riêng cho từng nhạc cụ**. Giao diện cảnh báo
+   nếu một nhạc cụ thiếu nguồn ở val/test. Có thể chỉnh tay trong bảng xem trước trước khi **Xác nhận**.
+4. **Export các nguồn đã chọn** ra AudioFolder trong `data/exports/`.
+
+Quy tắc giữ nguyên trong code:
+- Mọi clip của cùng một bản thu (`source_id`) luôn nằm cùng một tập, để không rò rỉ dữ liệu.
+- Chỉ clip `approved` có caption `reviewed` mới được export.
+- Mọi lần sửa metadata đều sao lưu vào `review_backups/` và ghi nguyên tử.
+- Video đăng lại cùng bản thu nhưng khác ID **chưa** được tự nhận diện; cần tránh thu trùng.
+
+### Dòng lệnh
+
+```bash
+# Tải + xử lý một video
+.venv/bin/python src/build_dataset_youtube.py --url "https://youtu.be/VIDEO_ID" --instrument dan_bau
+
+# Thêm đường F0 + thuộc tính (features v3) cho nguồn đã xử lý trước đây (không cắt lại, không đổi kết quả duyệt)
+.venv/bin/python src/refresh_features.py --all
+
+# Duyệt tự động bằng tỉ lệ năng lượng hài âm (chỉ khi nhóm đồng ý; đánh dấu rõ là duyệt tự động)
+.venv/bin/python src/auto_review.py --input data/processed/dan_bau/VIDEO_ID --min-ratio 0.72
+
+# Dựng lại data/processed/ từ một bản export (khi máy không có thư mục gốc)
+.venv/bin/python src/import_hf_export.py --export data/hf_snapshot/THU_MUC_EXPORT
+
+# Export (val/test chỉ giữ cửa sổ không chồng nhau) và upload
+.venv/bin/python src/export_hf_dataset.py --input data/processed/*/* --output-dir data/exports/TEN_MOI
 .venv/bin/hf auth login
-.venv/bin/python src/upload_hf_dataset.py \
-  --input "ĐƯỜNG_DẪN_BẢN_EXPORT" \
-  --repo-id vn-traditional-instruments/vietnamese-traditional-instruments
+.venv/bin/python src/upload_hf_dataset.py --input data/exports/TEN_MOI \
+  --repo-id vn-traditional-instruments/vietnamese-traditional-instruments --replace
 ```
 
-## Kiểm tra
+Dataset: https://huggingface.co/datasets/vn-traditional-instruments/vietnamese-traditional-instruments
+(bản hiện hành: revision `66201ba`; run1/run2 dùng bản `17b716d`).
+
+## 2. Huấn luyện (Kaggle)
+
+`notebooks/run3_lora_f0_v3.ipynb` chạy trên Kaggle với GPU T4 và Internet bật:
+
+- **Dữ liệu:** đọc từ Kaggle Dataset gắn vào notebook (bản sao của export). Nếu không có thì tải từ HF ở revision đã ghim.
+- **Tốc độ:** mã EnCodec được cache một lần, khoảng 1 phút/epoch.
+- **Mô hình:** LoRA theo proposal (q/v self + k/v cross), r = 4. Bộ điều kiện F0 gồm FiLM và token cao độ trong cross-attention.
+- **Dò tham số trước khi train:**
+  - rank × cách gắn LoRA và LR: tắt mặc định, vì đã chạy và cho kết quả trong mức nhiễu;
+  - các phương án điều kiện F0: bật mặc định.
+- **Đánh giá:**
+  - test loss theo từng nhạc cụ;
+  - cao độ, bằng cách tái tạo theo đường F0 thật của clip test;
+  - quét CFG γ;
+  - khả năng điều khiển bằng text.
+- **Đầu ra** trong `/kaggle/working/`:
+  - `checkpoints/run3/musicgen_vn_lora_best.pt` cùng file `.json` cấu hình;
+  - `outputs/run3/metrics.json`, các biểu đồ, và file WAV mẫu.
+
+Chạy thử cực nhỏ trên máy cá nhân: đặt `MGVN_SMOKE=1` (vài clip, CPU, 1 epoch).
+
+## 3. Web Studio
+
+Đặt checkpoint vào `checkpoints/run3/` (cả file `.pt` và `.json`), rồi chạy:
 
 ```bash
-.venv/bin/python -m unittest discover -s tests -v
+.venv/bin/python src/gui/run.py                           # http://localhost:7860
 ```
 
-Các kiểm thử sử dụng dữ liệu tạm và API giả lập, không tải video hoặc upload thật.
+- Engine tự nhận kiến trúc từ file `.json`. Nếu không có run3 thì dùng checkpoint run2 `checkpoints/musicgen_vn_lora.pt`.
+- Chọn nhạc cụ, đặt cao độ bằng dây đàn (Hò Xự Xang Xê Cống), chọn **LoRA**, **Mô hình gốc** hoặc **So sánh cả hai**.
+  Mỗi bản sinh ra có phổ Mel và đường F0 đo được, đặt cạnh F0 mục tiêu.
+- Biến môi trường:
+  - `MUSICGEN_VN_DEVICE=cpu|cuda`: mặc định dùng CUDA fp16 khi còn từ 1,3 GB VRAM trống;
+  - `MUSICGEN_VN_CKPT=<file .pt>`: chọn checkpoint khác;
+  - `PORT`: đổi cổng.
+- Lấy mẫu mặc định: nhiệt độ 1,0, top-k 250, không dùng top-p. Tổ hợp nhiệt độ 0,85 + top-p 0,92 (phụ lục proposal)
+  đã được đo là làm âm thanh LoRA tắt dần −16 dB, nên không nên hạ hai thanh trượt này.
+- Âm thanh sinh ra được lưu ở `outputs/studio/`.
+
+## Kiểm thử
+
+```bash
+PYTHONUTF8=1 .venv/bin/python -m unittest discover -s tests -v
+```
+
+Kiểm thử chỉ dùng dữ liệu tạm và API giả lập, không tải video và không upload thật. Trên Windows cần
+`PYTHONUTF8=1`. Test `test_dataset_app` cần `streamlit`. Một test về symlink cần quyền tạo symlink của Windows.
+
+## Tài liệu liên quan
+
+- [PROPOSAL_VS_IMPLEMENTATION.md](PROPOSAL_VS_IMPLEMENTATION.md): proposal và thực tế khác nhau ở đâu, kèm số đo.
+- [CLAUDE.md](CLAUDE.md): ghi chú kỹ thuật cho người (và trợ lý AI) sửa code.
+- `docs/`: tài liệu Docsify (`python3 docs/serve.py 3004`). `thesis/`: bản thảo đồ án.

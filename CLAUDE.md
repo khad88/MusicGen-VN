@@ -36,6 +36,10 @@ Don't assume other files mentioned in the planning docs exist; verify first.
 
 ### Planning docs vs. reality — read this before trusting any spec number
 
+The full, maintained comparison (proposal by proposal, with measured numbers and where the evidence lives) is
+`PROPOSAL_VS_IMPLEMENTATION.md` at the repo root — update it whenever an experiment changes a conclusion. Never
+edit `docs/` or `thesis/` to reconcile them; the user maintains those.
+
 `docs/`, `GEMINI.md`, and `markdown.md` (the roadmap, see below) are a **template/guideline handed down
 by the thesis advisor**: they define the required structure and the *target* spec for the project, not a
 record of this codebase's actual behavior or measured results. Numbers like 24kHz, FAD scores, MOS, RTF,
