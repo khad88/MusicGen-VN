@@ -33,7 +33,7 @@ from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field
 
 import model_engine
-from model_engine import ENGINE, INSTRUMENT_CAPTIONS
+from model_engine import ENGINE
 
 BASE_DIR = Path(__file__).resolve().parent
 TEMPLATES_DIR = BASE_DIR / "templates"
@@ -50,36 +50,36 @@ INSTRUMENTS: List[Dict[str, Any]] = [
         "id": "dan_bau", "name": "Đàn Bầu", "latin": "dan bau", "tag": "dan_bau_sample",
         "family": "Đàn một dây · vĩ cần uốn cao độ",
         "range_hz": [130.0, 1050.0], "default_hz": 262.0,
-        "caption": INSTRUMENT_CAPTIONS["dan_bau"],
+        "caption": ENGINE.default_caption("dan_bau"),
     },
     {
         "id": "dan_tranh", "name": "Đàn Tranh", "latin": "dan tranh", "tag": "dan_tranh_sample",
         "family": "Đàn thập lục · gảy, vuốt, nhấn dây",
         "range_hz": [98.0, 1320.0], "default_hz": 392.0,
-        "caption": INSTRUMENT_CAPTIONS["dan_tranh"],
+        "caption": ENGINE.default_caption("dan_tranh"),
     },
     {
         "id": "sao_truc", "name": "Sáo Trúc", "latin": "sao truc", "tag": "sao_truc_sample",
         "family": "Sáo ngang · luyến hơi, láy, rung hơi",
         "range_hz": [262.0, 2100.0], "default_hz": 523.0,
-        "caption": INSTRUMENT_CAPTIONS["sao_truc"],
+        "caption": ENGINE.default_caption("sao_truc"),
     },
 ]
 INSTRUMENT_BY_ID = {i["id"]: i for i in INSTRUMENTS}
 
 PRESETS: List[Dict[str, Any]] = [
     {"label": "Đàn bầu — Đô 4 ngân dài", "instrument": "dan_bau", "mode": "lora",
-     "f0": {"type": "note", "hz": 261.63}, "cfg_scale": 3.5, "temperature": 0.85, "seed": 7},
+     "f0": {"type": "note", "hz": 261.63}, "cfg_scale": 3.5, "temperature": 1.0, "seed": 7},
     {"label": "Đàn bầu — luyến lên Sol", "instrument": "dan_bau", "mode": "lora",
-     "f0": {"type": "glide", "hz": 261.63, "hz_end": 392.0}, "cfg_scale": 3.5, "temperature": 0.8, "seed": 11},
+     "f0": {"type": "glide", "hz": 261.63, "hz_end": 392.0}, "cfg_scale": 3.5, "temperature": 1.0, "seed": 11},
     {"label": "Đàn tranh — tự do", "instrument": "dan_tranh", "mode": "lora",
-     "f0": {"type": "none"}, "cfg_scale": 3.5, "temperature": 0.9, "seed": 3},
+     "f0": {"type": "none"}, "cfg_scale": 3.5, "temperature": 1.0, "seed": 3},
     {"label": "Đàn tranh — A/B với gốc", "instrument": "dan_tranh", "mode": "compare",
-     "f0": {"type": "none"}, "cfg_scale": 3.5, "temperature": 0.85, "seed": 2},
+     "f0": {"type": "none"}, "cfg_scale": 3.5, "temperature": 1.0, "seed": 2},
     {"label": "Sáo trúc — La 5 rung hơi", "instrument": "sao_truc", "mode": "lora",
-     "f0": {"type": "vibrato", "hz": 880.0}, "cfg_scale": 3.0, "temperature": 0.85, "seed": 5},
+     "f0": {"type": "vibrato", "hz": 880.0}, "cfg_scale": 3.0, "temperature": 1.0, "seed": 5},
     {"label": "Sáo trúc — A/B với gốc", "instrument": "sao_truc", "mode": "compare",
-     "f0": {"type": "none"}, "cfg_scale": 3.5, "temperature": 0.85, "seed": 1},
+     "f0": {"type": "none"}, "cfg_scale": 3.5, "temperature": 1.0, "seed": 1},
 ]
 
 
@@ -99,8 +99,8 @@ class GenerateRequest(BaseModel):
     mode: Literal["lora", "base", "compare"] = "lora"
     duration: float = Field(4.0, ge=1.0, le=8.0)
     cfg_scale: float = Field(3.5, ge=1.0, le=8.0)
-    temperature: float = Field(0.85, ge=0.3, le=1.5)
-    top_p: float = Field(0.92, ge=0.5, le=1.0)
+    temperature: float = Field(1.0, ge=0.3, le=1.5)
+    top_p: float = Field(1.0, ge=0.5, le=1.0)
     seed: int = Field(-1, ge=-1, le=2**31 - 1)
     f0: F0Request = Field(default_factory=F0Request)
 
@@ -203,7 +203,9 @@ def run_generation(req: GenerateRequest) -> Dict[str, Any]:
     for key, label, use_lora in plan:
         audio, sr, elapsed = ENGINE.generate(
             prompt, use_lora=use_lora, duration=req.duration, guidance_scale=req.cfg_scale,
-            temperature=req.temperature, top_p=req.top_p, seed=seed,
+            # top_p = 1.0 nghĩa là tắt nucleus sampling; luôn giữ top_k = 250 như mặc định của MusicGen.
+            # (T=0.85 + top_p=0.92 làm LoRA rơi vào mã im lặng: âm thanh tắt dần −16 dB.)
+            temperature=req.temperature, top_p=None if req.top_p >= 1.0 else req.top_p, top_k=250, seed=seed,
             target_f0=curve if use_lora else None,
         )
         variants.append({
@@ -260,16 +262,32 @@ async def index(request: Request):
     return templates.TemplateResponse(request, "index.html", {})
 
 
+def _readable_targets(targets) -> List[str]:
+    if isinstance(targets, (list, tuple)):
+        return list(targets)
+    names = []
+    for block, label in (("self_attn", "self-attention"), ("encoder_attn", "cross-attention")):
+        m = re.search(rf"{block}\\\.\(([^)]*)\)", targets)
+        if m:
+            names.append(f"{'/'.join(p.replace('_proj', '') for p in m.group(1).split('|'))} {label}")
+    return names or [targets]
+
+
 @app.get("/api/status")
 async def status():
-    s = ENGINE.status
+    s, a = ENGINE.status, ENGINE.arch
+    if a["arch"] == "run3":
+        f0_mode = "FiLM + token cao độ trong cross-attention" if a.get("F0_CROSS_ATTN") else "FiLM"
+    else:
+        f0_mode = "FiLM"
     return {
         "state": s.state, "message": s.message, "device": s.device, "dtype": s.dtype,
         "load_seconds": s.load_seconds, "has_f0_encoder": s.has_f0_encoder,
         "lora_tensors": s.lora_tensors, "trainable_params": s.trainable_params,
-        "checkpoint": Path(s.checkpoint).name, "checkpoint_mb": s.checkpoint_mb,
-        "base_model": model_engine.MODEL_ID, "lora": {"r": model_engine.LORA_R, "alpha": model_engine.LORA_ALPHA,
-                                                      "targets": model_engine.LORA_TARGETS},
+        "checkpoint": f"{a['arch']}/{Path(s.checkpoint).name}", "checkpoint_mb": s.checkpoint_mb,
+        "base_model": model_engine.MODEL_ID,
+        "lora": {"r": a["LORA_R"], "alpha": a["LORA_ALPHA"], "targets": _readable_targets(a["LORA_TARGETS"])},
+        "f0_mode": f0_mode, "arch": a["arch"],
         "sample_rate": ENGINE.sampling_rate,
     }
 

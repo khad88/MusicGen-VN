@@ -20,15 +20,15 @@ def generate(
     use_lora: bool = True,
     duration: float = 4.0,
     cfg_scale: float = 3.5,
-    temperature: float = 0.85,
-    top_p: float = 0.92,
+    temperature: float = 1.0,
+    top_p: Optional[float] = None,
     seed: int = 0,
     f0_hz: Union[None, float, Sequence[float]] = None,
 ) -> Tuple[np.ndarray, int, float]:
     """Return (audio, sample_rate, elapsed_seconds) from the LoRA(+F0) checkpoint or the base model."""
-    text = prompt or INSTRUMENT_CAPTIONS[instrument]
+    text = prompt or ENGINE.default_caption(instrument)
     return ENGINE.generate(text, use_lora=use_lora, duration=duration, guidance_scale=cfg_scale,
-                           temperature=temperature, top_p=top_p, seed=seed, target_f0=f0_hz)
+                           temperature=temperature, top_p=top_p, top_k=250, seed=seed, target_f0=f0_hz)
 
 
 if __name__ == "__main__":

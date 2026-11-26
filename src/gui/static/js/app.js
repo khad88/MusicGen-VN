@@ -75,7 +75,7 @@
       ["Mô hình nền", s.base_model],
       ["Checkpoint", s.checkpoint + (s.checkpoint_mb ? `, ${num(s.checkpoint_mb, 1)} MB` : "")],
       ["LoRA", s.lora ? `hạng ${s.lora.r}, alpha ${s.lora.alpha}, gắn vào ${s.lora.targets.join(", ")}` : "—"],
-      ["Nhánh cao độ", s.state === "ready" ? (s.has_f0_encoder ? "Có, FiLM trên 24 lớp decoder" : "Không có trong checkpoint") : "—"],
+      ["Nhánh cao độ", s.state === "ready" ? (s.has_f0_encoder ? `Có, ${s.f0_mode || "FiLM"}` : "Không có trong checkpoint") : "—"],
       ["Tham số đã huấn luyện", s.trainable_params ? s.trainable_params.toLocaleString("vi-VN") : "—"],
       ["Thiết bị", s.state === "ready" ? `${deviceName(s.device)}, ${s.dtype}` : "—"],
       ["Thời gian nạp", s.load_seconds ? `${num(s.load_seconds, 1)} s` : "—"],

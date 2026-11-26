@@ -20,11 +20,16 @@ Code is split across two places:
   model/training code — there is no equivalent `.py` script for it.
 
 `src/gui/` is the "Web Studio" (FastAPI + vanilla JS, not Gradio as the planning docs say). It runs the
-**real** checkpoint: `src/gui/model_engine.py` rebuilds the decoder exactly as `notebooks/run2_lora_f0_film.ipynb`
-does (`F0TrajectoryEncoder` as PEFT `modules_to_save` + LoRA r=16/α=32 on q/k/v + FiLM forward hooks on every
-decoder layer) and loads `checkpoints/musicgen_vn_lora.pt`. If the notebook's architecture changes, update
-`model_engine.py` to match or the checkpoint load fails loudly (strict unexpected/missing-key checks). There is
-no synthetic-audio fallback by design. Run with `.venv/Scripts/python src/gui/run.py` (http://localhost:7860;
+**real** checkpoint. `src/gui/model_engine.py` supports two architectures: it prefers
+`checkpoints/run3/musicgen_vn_lora_best.pt` and rebuilds it from the sibling `.json` written by
+`notebooks/run3_lora_f0_v3.ipynb` (LoRA target regex + rank, `F0Conditioner` with FiLM + cross-attention pitch
+tokens, semitone grid, zero grid = "no pitch target"); otherwise it falls back to the run2 layout
+(`checkpoints/musicgen_vn_lora.pt`: `F0TrajectoryEncoder` + LoRA r=16 on q/k/v, FiLM only). `MUSICGEN_VN_CKPT`
+overrides the file. If a notebook's architecture changes, update `model_engine.py` to match or the checkpoint
+load fails loudly (strict unexpected/missing-key checks). There is no synthetic-audio fallback by design.
+**Sampling matters:** use MusicGen's defaults (temperature 1.0, top-k 250, no top-p). The proposal's T=0.85 +
+top-p 0.92 (also used by run2 and the first run3 runs) drives the LoRA model into silent codes: −16 dB decay
+and 13% near-silent frames on the run3 checkpoint, vs +0.2 dB / 0% with the defaults. Run with `.venv/Scripts/python src/gui/run.py` (http://localhost:7860;
 `MUSICGEN_VN_DEVICE=cpu|cuda` to force a device; default is CUDA fp16 when ≥1.3 GB VRAM is free). Generated
 WAVs go to `outputs/studio/`; A/B mode also serves the notebook's `outputs/lora_inference/*_real_ref.wav`.
 Don't assume other files mentioned in the planning docs exist; verify first.
