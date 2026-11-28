@@ -21,8 +21,8 @@ Code is split across two places:
 
 `src/gui/` is the "Web Studio" (FastAPI + vanilla JS, not Gradio as the planning docs say). It runs the
 **real** checkpoint. `src/gui/model_engine.py` supports two architectures: it prefers
-`checkpoints/run3/musicgen_vn_lora_best.pt` and rebuilds it from the sibling `.json` written by
-`notebooks/run3_lora_f0_v3.ipynb` (LoRA target regex + rank, `F0Conditioner` with FiLM + cross-attention pitch
+`checkpoints/run4/musicgen_vn_lora_best.pt`, then `checkpoints/run3/...`, and rebuilds it from the sibling `.json` written by
+`notebooks/run4_lora_f0_pitchshift.ipynb` / `run3_lora_f0_v3.ipynb` (same architecture) (LoRA target regex + rank, `F0Conditioner` with FiLM + cross-attention pitch
 tokens, semitone grid, zero grid = "no pitch target"); otherwise it falls back to the run2 layout
 (`checkpoints/musicgen_vn_lora.pt`: `F0TrajectoryEncoder` + LoRA r=16 on q/k/v, FiLM only). `MUSICGEN_VN_CKPT`
 overrides the file. If a notebook's architecture changes, update `model_engine.py` to match or the checkpoint

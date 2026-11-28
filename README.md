@@ -14,15 +14,15 @@ flowchart LR
     E --> F["Web Studio<br/>src/gui/"]
 ```
 
-## Trạng thái (26/11/2026)
+## Trạng thái (28/11/2026)
 
 | Phần | Trạng thái |
 |---|---|
-| Dataset | 1.808 clip 4 s (32 kHz mono) từ 28 bản thu, 9 kênh YouTube; chia train/val/test theo nhạc cụ và **theo kênh** (đàn bầu và đàn tranh có val/test không trùng người chơi với train; sáo trúc mới có 1 kênh); mỗi clip có đường F0 200 khung và caption tiếng Anh theo thuộc tính. Bản này chưa upload; run3 dùng bản 1.287 clip |
-| LoRA (run3) | Test loss trung bình 3,467 → **3,430** (−1,0%; đàn bầu −1,9%). r = 4 trên q/v self-attention + k/v cross-attention, chọn bằng quét tham số |
-| Điều khiển cao độ (F0) | **Chưa đạt.** FiLM, cross-attention và Hz trong câu đều không giúp mô hình bám cao độ (tương quan quỹ đạo ≈ 0) |
+| Dataset | 1.808 clip 4 s (32 kHz mono) từ 28 bản thu, 9 kênh YouTube; chia train/val/test theo nhạc cụ và **theo kênh** (đàn bầu và đàn tranh có val/test không trùng người chơi với train; sáo trúc mới có 1 kênh); mỗi clip có đường F0 200 khung và caption tiếng Anh theo thuộc tính. Đã upload (revision `4e97fc5`, dùng cho run4); run3 dùng bản 1.287 clip |
+| LoRA (run4) | Test loss trung bình 3,013 → **2,994** (−0,7%; đàn bầu −1,1%), đo trên người chơi chưa gặp lúc train (đàn bầu, đàn tranh). r = 4 trên q/v self-attention + k/v cross-attention. run3 (test cùng kênh): −1,0% |
+| Điều khiển cao độ (F0) | **Chưa đạt.** FiLM, cross-attention, Hz trong câu, làm nhiễu lịch sử (run3) và tăng cường dịch cao độ (run4) đều không giúp mô hình bám cao độ (lợi từ F0 ≈ 0) |
 | Chất lượng âm thanh | Hết lỗi tắt dần sau khi đổi cách lấy mẫu sang mặc định MusicGen (T = 1,0, top-k 250) |
-| Web Studio | Chạy được với checkpoint run3, có so sánh A/B với mô hình gốc và clip thật |
+| Web Studio | Chạy được với checkpoint run4 (hoặc run3/run2), có so sánh A/B với mô hình gốc và clip thật |
 
 Chi tiết những chỗ thực tế khác với proposal, kèm số đo: **[PROPOSAL_VS_IMPLEMENTATION.md](PROPOSAL_VS_IMPLEMENTATION.md)**.
 Các con số FAD, MOS, Top-1… trong `docs/` và `thesis/` là mục tiêu của khung đồ án, chưa có code nào đo được.
@@ -35,12 +35,13 @@ src/                      Pipeline dữ liệu (tải, cắt, đặc trưng, duy
   dataset_app.py          Giao diện Streamlit để xử lý video, nghe duyệt, chia tập, export
   gui/                    Web Studio (FastAPI + JS thuần) chạy checkpoint thật
 notebooks/
-  run3_lora_f0_v3.ipynb   Huấn luyện + đánh giá hiện hành (Kaggle)
+  run4_lora_f0_pitchshift.ipynb  Huấn luyện + đánh giá hiện hành (Kaggle): run3 + dataset mới + dịch cao độ
+  run3_lora_f0_v3.ipynb   Bản ghi run3
   run1_*, run2_*          Bản ghi các lần chạy trước (giữ nguyên để đối chiếu)
 tests/                    Kiểm thử pipeline dữ liệu (dữ liệu tạm, không gọi mạng)
 docs/                     Tài liệu Docsify theo khung đồ án
 thesis/                   Bản thảo đồ án (.md -> .docx)
-checkpoints/              Checkpoint LoRA (không commit; run3 đặt ở checkpoints/run3/)
+checkpoints/              Checkpoint LoRA (không commit; đặt ở checkpoints/run4/ hoặc checkpoints/run3/)
 data/                     Dữ liệu (không commit): raw/, processed/, exports/, excluded/
 ```
 
@@ -99,15 +100,15 @@ Quy tắc giữ nguyên trong code:
 ```
 
 Dataset: https://huggingface.co/datasets/vn-traditional-instruments/vietnamese-traditional-instruments
-(bản hiện hành: revision `66201ba`; run1/run2 dùng bản `17b716d`).
+(bản hiện hành: revision `4e97fc5`; run3 dùng `66201ba`; run1/run2 dùng bản `17b716d`).
 
 ## 2. Huấn luyện (Kaggle)
 
-`notebooks/run3_lora_f0_v3.ipynb` chạy trên Kaggle với GPU T4 và Internet bật:
+`notebooks/run4_lora_f0_pitchshift.ipynb` (kế thừa `run3_lora_f0_v3.ipynb`) chạy trên Kaggle với GPU T4 và Internet bật:
 
 - **Dữ liệu:** đọc từ Kaggle Dataset gắn vào notebook (bản sao của export). Nếu không có thì tải từ HF ở revision đã ghim.
 - **Tốc độ:** mã EnCodec được cache một lần, khoảng 1 phút/epoch.
-- **Mô hình:** LoRA theo proposal (q/v self + k/v cross), r = 4. Bộ điều kiện F0 gồm FiLM và token cao độ trong cross-attention.
+- **Mô hình:** LoRA theo proposal (q/v self + k/v cross), r = 4. Bộ điều kiện F0 gồm FiLM và token cao độ trong cross-attention. Clip train được tăng cường bằng dịch cao độ ±1, ±2 bán cung (đường F0 dịch theo).
 - **Dò tham số trước khi train:**
   - rank × cách gắn LoRA và LR: tắt mặc định, vì đã chạy và cho kết quả trong mức nhiễu;
   - các phương án điều kiện F0: bật mặc định.
@@ -117,20 +118,20 @@ Dataset: https://huggingface.co/datasets/vn-traditional-instruments/vietnamese-t
   - quét CFG γ;
   - khả năng điều khiển bằng text.
 - **Đầu ra** trong `/kaggle/working/`:
-  - `checkpoints/run3/musicgen_vn_lora_best.pt` cùng file `.json` cấu hình;
-  - `outputs/run3/metrics.json`, các biểu đồ, và file WAV mẫu.
+  - `checkpoints/run4/musicgen_vn_lora_best.pt` cùng file `.json` cấu hình;
+  - `outputs/run4/metrics.json`, các biểu đồ, và file WAV mẫu.
 
 Chạy thử cực nhỏ trên máy cá nhân: đặt `MGVN_SMOKE=1` (vài clip, CPU, 1 epoch).
 
 ## 3. Web Studio
 
-Đặt checkpoint vào `checkpoints/run3/` (cả file `.pt` và `.json`), rồi chạy:
+Đặt checkpoint vào `checkpoints/run4/` (hoặc `checkpoints/run3/`; cả file `.pt` và `.json`), rồi chạy:
 
 ```bash
 .venv/bin/python src/gui/run.py                           # http://localhost:7860
 ```
 
-- Engine tự nhận kiến trúc từ file `.json`. Nếu không có run3 thì dùng checkpoint run2 `checkpoints/musicgen_vn_lora.pt`.
+- Engine tự nhận kiến trúc từ file `.json`. Thứ tự ưu tiên: run4 → run3 → checkpoint run2 `checkpoints/musicgen_vn_lora.pt`.
 - Chọn nhạc cụ, đặt cao độ bằng dây đàn (Hò Xự Xang Xê Cống), chọn **LoRA**, **Mô hình gốc** hoặc **So sánh cả hai**.
   Mỗi bản sinh ra có phổ Mel và đường F0 đo được, đặt cạnh F0 mục tiêu.
 - Biến môi trường:

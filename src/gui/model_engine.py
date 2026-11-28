@@ -31,11 +31,14 @@ FRAME_RATE = 50          # EnCodec 32 kHz -> 50 frames / second
 
 
 def resolve_checkpoint() -> Path:
-    """MUSICGEN_VN_CKPT (file) > checkpoints/run3/musicgen_vn_lora_best.pt > checkpoints/musicgen_vn_lora.pt."""
+    """MUSICGEN_VN_CKPT (file) > checkpoints/run4/… > checkpoints/run3/… > checkpoints/musicgen_vn_lora.pt (run2)."""
     if os.environ.get("MUSICGEN_VN_CKPT"):
         return Path(os.environ["MUSICGEN_VN_CKPT"])
-    run3 = CHECKPOINT_DIR / "run3" / "musicgen_vn_lora_best.pt"
-    return run3 if run3.exists() else CHECKPOINT_DIR / "musicgen_vn_lora.pt"
+    for run in ("run4", "run3"):
+        candidate = CHECKPOINT_DIR / run / "musicgen_vn_lora_best.pt"
+        if candidate.exists():
+            return candidate
+    return CHECKPOINT_DIR / "musicgen_vn_lora.pt"
 
 
 CHECKPOINT_FILE = resolve_checkpoint()
@@ -51,7 +54,7 @@ INSTRUMENT_CAPTIONS: Dict[str, str] = {k: f"A recording of {v}." for k, v in INS
 
 F0Spec = Union[None, float, Sequence[float]]
 
-RUN2_DEFAULTS = {"arch": "run2", "LORA_R": 16, "LORA_ALPHA": 32, "LORA_TARGETS": ["q_proj", "v_proj", "k_proj"],
+RUN2_DEFAULTS = {"arch": "run2", "run": "run2", "LORA_R": 16, "LORA_ALPHA": 32, "LORA_TARGETS": ["q_proj", "v_proj", "k_proj"],
                  "F0_EPS": 0.05, "F0_CHANNELS": 64}
 
 
@@ -67,9 +70,11 @@ def load_arch_config(ckpt: Path) -> Dict[str, Any]:
     if meta.exists():
         data = json.loads(meta.read_text(encoding="utf-8"))
         cfg = data.get("config", {})
-        if data.get("run") == "run3":
+        # run3 và run4 dùng cùng kiến trúc F0Conditioner; run4 chỉ khác dữ liệu và tăng cường.
+        if data.get("run") in ("run3", "run4") or "lora_target_modules" in data:
             rank = int(cfg["LORA_R"])
-            return {"arch": "run3", "LORA_R": rank, "LORA_ALPHA": int(data.get("lora_alpha", 2 * rank)),
+            return {"arch": "run3", "run": data.get("run", "run3"), "LORA_R": rank,
+                    "LORA_ALPHA": int(data.get("lora_alpha", 2 * rank)),
                     "LORA_TARGETS": data["lora_target_modules"],
                     "F0_FILM": bool(cfg.get("F0_FILM", True)), "F0_CROSS_ATTN": bool(cfg.get("F0_CROSS_ATTN", False)),
                     "F0_EPS": float(cfg["F0_EPS"]), "F0_CHANNELS": int(cfg["F0_CHANNELS"]),

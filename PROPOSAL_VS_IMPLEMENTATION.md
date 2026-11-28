@@ -20,7 +20,7 @@ RTF 0,70 (2,8 s trên T4) · VRAM 7,8 GB · so sánh với Full Fine-tuning và 
 | Proposal | Thực tế | Trạng thái |
 |---|---|---|
 | Dữ liệu `NTQAI/Vietnamese-Traditional-Music` | Tự thu thập từ YouTube, nghe duyệt, đưa lên HF `vn-traditional-instruments/vietnamese-traditional-instruments` | Điều chỉnh |
-| 4.500 cặp | 1.808 clip, 28 nguồn, 9 kênh (bản export 28/11/2026, chưa upload). run3 dùng bản 1.287 clip / 19 nguồn (revision `66201ba`) | Điều chỉnh |
+| 4.500 cặp | 1.808 clip, 28 nguồn, 9 kênh (revision `4e97fc5`, 28/11/2026, dùng cho run4). run3 dùng bản 1.287 clip / 19 nguồn (revision `66201ba`) | Điều chỉnh |
 | 24 kHz | **32 kHz**: EnCodec của `musicgen-small` chạy ở 32 kHz; 24 kHz sai với model này | Điều chỉnh |
 | Cắt 4 s, gối 2 s, chuẩn hóa −16 LUFS, pYIN, spectral centroid | Như vậy | Đúng như proposal |
 | Phát hiện âm thanh bằng độ phẳng phổ, bỏ đoạn SNR < 25 dB | Lọc RMS + tỉ lệ khung có cao độ; thêm **tỉ lệ năng lượng hài âm** để loại nhạc đệm (`src/preprocess/solo_check.py`). SNR không đo được khi không có bản thu sạch | Điều chỉnh |
@@ -77,8 +77,11 @@ Tập đánh giá vẫn nhỏ (15–83 clip mỗi nhạc cụ mỗi tập), nên
 | Token kỹ thuật `[uon_can]`, `[rung_can]`, `[vuot_day]`, `[luyen_hoi]`, `[phi_ngon]` | Chưa làm: chưa có nhãn kỹ thuật, và T5 đóng băng không học được embedding cho token mới. Chỉ ghi "with vibrato" khi đo được rung | Chưa làm |
 | r = 0,91, MOS 4,42 | **Không điều khiển được cao độ**: lợi từ F0 (val không F0 − val có F0) ≈ 0; tương quan quỹ đạo ≈ 0, RPA ≈ 0,05 (với cách lấy mẫu đúng) | Bác bỏ bằng số đo |
 | — | Thử **làm nhiễu lịch sử** (30% khung đầu vào ngẫu nhiên) để buộc dùng F0: val loss tệ hẳn (3,81 so với 3,37), lợi từ F0 âm (−0,017) | Đã thử, bác bỏ |
+| — | run4: **tăng cường dịch cao độ** ±1, ±2 bán cung (đường F0 + Hz dịch theo) để tách âm sắc khỏi cao độ. Lợi từ F0 vẫn ≈ 0 (≤ 0,0007 nat, cả 4 phương án); dịch cao độ chỉ giúp val loss nhỏ (3,475 → 3,467), như một kiểu điều chuẩn | Đã thử, bác bỏ |
 
-Hướng tiếp theo cho F0: `facebook/musicgen-melody` có sẵn điều kiện giai điệu (chromagram), LoRA chỉ cần học âm sắc.
+Kết luận sau run3 + run4: với MusicGen-small + LoRA nhỏ trên dữ liệu này, mô hình đoán token kế tiếp chủ yếu từ lịch sử
+âm thanh, nên điều kiện F0 thêm vào gần như không giảm loss; ba cách ép (cross-attention, làm nhiễu lịch sử, dịch cao độ)
+đều không đổi được điều này. Hướng tiếp theo cho F0: `facebook/musicgen-melody` có sẵn điều kiện giai điệu (chromagram), LoRA chỉ cần học âm sắc.
 
 ## Khung đồ án: hệ thống và môi trường
 
@@ -92,6 +95,27 @@ Hướng tiếp theo cho F0: `facebook/musicgen-melody` có sẵn điều kiện
 | Phụ lục C: `python3 src/gui/app.py`, đường dẫn `/Users/dxng/...` | `python src/gui/run.py`; không phụ thuộc đường dẫn máy khác |
 
 ## Kết quả đo thật (để trích trong báo cáo)
+
+**run4** (Kaggle, 28/11/2026; dataset `4e97fc5`, đàn bầu/đàn tranh có val/test **khác người chơi** với train;
+checkpoint và `metrics.json` ở `outputs/kaggle_run4/`, không commit). Cấu hình chọn: LoRA proposal r = 4, LR 1e-4,
+FiLM + cross-attention + dịch cao độ, 6 epoch (val tốt nhất ở epoch 6: 3,467 so với gốc 3,491):
+
+| Test loss | Mô hình gốc | LoRA | LoRA + Hz | LoRA + F0 | LoRA + Hz + F0 |
+|---|---|---|---|---|---|
+| Đàn bầu | 2,814 | 2,785 | 2,785 | 2,784 | 2,784 |
+| Đàn tranh | 3,475 | 3,469 | 3,469 | 3,469 | 3,469 |
+| Sáo trúc | 2,750 | 2,729 | 2,729 | 2,722 | 2,723 |
+| Trung bình | 3,013 | 2,994 | 2,994 | 2,992 | 2,992 |
+
+- LoRA giảm test loss −0,7% (đàn bầu −1,1%, đàn tranh −0,2%, sáo trúc −1,0% với F0). Mức giảm nhỏ hơn run3 (−1,0%)
+  vì test giờ là người chơi chưa gặp; đây là con số trung thực hơn. Không so trực tiếp số tuyệt đối với run3 (khác tập test).
+- **Dò F0** (4 epoch mỗi phương án, val tốt nhất / lợi từ F0): FiLM 3,4750 / +0,0004; FiLM + dịch cao độ 3,4676 / +0,0006;
+  FiLM + cross 3,4761 / −0,0002; FiLM + cross + dịch cao độ 3,4671 / +0,0007.
+- **Cao độ** (6 clip/nhạc cụ): RPA 0,03–0,05, tương quan quỹ đạo −0,1 đến 0,24 ở mọi cấu hình, kể cả mô hình gốc: nhiễu.
+- **Tắt dần**: −0,8 đến −2,0 dB trung bình với LoRA (clip thật +1,1 dB); không còn lỗi im lặng như khi dùng top-p.
+- **Quét CFG** γ ∈ {1; 2; 3,5; 5}: không có xu hướng rõ (3 clip/nhạc cụ).
+- **Text điều khiển âm vực** (low → high, bán cung): LoRA đàn bầu +7,4, đàn tranh +8,7 (mô hình gốc −2,6), sáo trúc +1,9.
+  **Tốc độ** (slow → fast): LoRA ngược hướng ở cả 3 nhạc cụ (−1,0; −2,3; −4,2 nốt/s): không điều khiển được.
 
 **run3** (Kaggle v4, 26/11/2026; checkpoint và `metrics.json` ở `outputs/kaggle_run3_v4/`, không commit):
 

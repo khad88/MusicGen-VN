@@ -284,7 +284,7 @@ async def status():
         "state": s.state, "message": s.message, "device": s.device, "dtype": s.dtype,
         "load_seconds": s.load_seconds, "has_f0_encoder": s.has_f0_encoder,
         "lora_tensors": s.lora_tensors, "trainable_params": s.trainable_params,
-        "checkpoint": f"{a['arch']}/{Path(s.checkpoint).name}", "checkpoint_mb": s.checkpoint_mb,
+        "checkpoint": f"{a.get('run', a['arch'])}/{Path(s.checkpoint).name}", "checkpoint_mb": s.checkpoint_mb,
         "base_model": model_engine.MODEL_ID,
         "lora": {"r": a["LORA_R"], "alpha": a["LORA_ALPHA"], "targets": _readable_targets(a["LORA_TARGETS"])},
         "f0_mode": f0_mode, "arch": a["arch"],
