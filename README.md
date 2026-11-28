@@ -20,6 +20,7 @@ flowchart LR
 |---|---|
 | Dataset | 1.808 clip 4 s (32 kHz mono) từ 28 bản thu, 9 kênh YouTube; chia train/val/test theo nhạc cụ và **theo kênh** (đàn bầu và đàn tranh có val/test không trùng người chơi với train; sáo trúc mới có 1 kênh); mỗi clip có đường F0 200 khung và caption tiếng Anh theo thuộc tính. Đã upload (revision `4e97fc5`, dùng cho run4); run3 dùng bản 1.287 clip |
 | LoRA (run4) | Test loss trung bình 3,013 → **2,994** (−0,7%; đàn bầu −1,1%), đo trên người chơi chưa gặp lúc train (đàn bầu, đàn tranh). r = 4 trên q/v self-attention + k/v cross-attention. run3 (test cùng kênh): −1,0% |
+| Giống nhạc cụ (Top-1, FAD) | LoRA rõ ràng hơn mô hình gốc: Top-1 nhạc cụ (bộ phân loại CLAP) 0,51 → 0,68; FAD-CLAP đàn bầu 0,70 → 0,51, đàn tranh 0,69 → 0,44. Đàn tranh tốt (0,89), sáo trúc mô hình gốc đã tốt, đàn bầu còn yếu (0,19) |
 | Điều khiển cao độ (F0) | **Chưa đạt.** FiLM, cross-attention, Hz trong câu, làm nhiễu lịch sử (run3) và tăng cường dịch cao độ (run4) đều không giúp mô hình bám cao độ (lợi từ F0 ≈ 0) |
 | Chất lượng âm thanh | Hết lỗi tắt dần sau khi đổi cách lấy mẫu sang mặc định MusicGen (T = 1,0, top-k 250) |
 | Web Studio | Chạy được với checkpoint run4 (hoặc run3/run2), có so sánh A/B với mô hình gốc và clip thật |

@@ -10,7 +10,7 @@ không lấy từ proposal.
 ## Số liệu proposal ghi nhưng chưa có code nào đo
 
 Các con số sau xuất hiện trong proposal/khung đồ án như kết quả đã đạt, nhưng **không có đoạn code nào tạo ra chúng**:
-FAD 4,65 · Top-1 nhạc cụ 88,4% · CLAP 0,398 · sai số cao độ 28,4 cent (18,6 / 24,2 / 36,8 theo quãng) ·
+FAD 4,65 · Top-1 nhạc cụ 88,4% (hai chỉ số này nay đã đo thật, xem "Đánh giá run4" bên dưới; số khác hẳn) · CLAP 0,398 · sai số cao độ 28,4 cent (18,6 / 24,2 / 36,8 theo quãng) ·
 tương quan quỹ đạo r = 0,91 · sai số rung 0,24 Hz · sai số uốn 18,2 cent · MOS 4,26 và 4,42 (25 người nghe) ·
 RTF 0,70 (2,8 s trên T4) · VRAM 7,8 GB · so sánh với Full Fine-tuning và AudioLDM-2 · bảng quét rank FAD/Acc ·
 4.500 cặp dữ liệu · checklist `[x]` trong `thesis/roadmap.md`.
@@ -116,6 +116,37 @@ FiLM + cross-attention + dịch cao độ, 6 epoch (val tốt nhất ở epoch 6
 - **Quét CFG** γ ∈ {1; 2; 3,5; 5}: không có xu hướng rõ (3 clip/nhạc cụ).
 - **Text điều khiển âm vực** (low → high, bán cung): LoRA đàn bầu +7,4, đàn tranh +8,7 (mô hình gốc −2,6), sáo trúc +1,9.
   **Tốc độ** (slow → fast): LoRA ngược hướng ở cả 3 nhạc cụ (−1,0; −2,3; −4,2 nốt/s): không điều khiển được.
+
+**Đánh giá run4: Top-1 nhạc cụ + FAD** (Kaggle `musicgen-vn-eval-run4`, 28/11/2026; `notebooks/eval_run4_top1_fad.ipynb`,
+kết quả ở `outputs/kaggle_eval_run4/`). 96 clip sinh/nhạc cụ/cấu hình, cùng câu mô tả (không Hz) và seed.
+Bộ phân loại: hồi quy logistic trên embedding CLAP (`laion/clap-htsat-unfused`), train trên clip thật của train, C = 30 chọn trên val.
+
+| Top-1 nhạc cụ | Đàn bầu | Đàn tranh | Sáo trúc | Cân bằng |
+|---|---|---|---|---|
+| Clip thật, test (trần của bộ phân loại) | 0,557 | 0,982 | 0,960 | 0,833 |
+| Mô hình gốc | 0,042 | 0,510 | 0,979 | 0,510 |
+| LoRA | 0,188 | 0,885 | 0,979 | 0,684 |
+| LoRA + F0 | 0,250 | 0,906 | 0,948 | 0,701 |
+
+| FAD (so với clip thật val+test; ± độ lệch trên tập con 80%) | Đàn bầu | Đàn tranh | Sáo trúc |
+|---|---|---|---|
+| CLAP: clip thật train (mốc) | 0,329 | 0,273 | 0,238 |
+| CLAP: mô hình gốc | 0,697 | 0,694 | 0,480 |
+| CLAP: LoRA | 0,511 | 0,441 | 0,467 |
+| CLAP: LoRA + F0 | 0,483 | 0,471 | 0,481 |
+| VGGish: clip thật train (mốc) | 3,39 | 3,12 | 2,38 |
+| VGGish: mô hình gốc | 4,04 | 4,61 | 3,73 |
+| VGGish: LoRA | 2,70 | 3,66 | 2,76 |
+| VGGish: LoRA + F0 | 2,76 | 3,57 | 3,02 |
+
+- LoRA **có học được âm sắc**: Top-1 cân bằng 0,51 → 0,68; FAD-CLAP giảm khoảng một nửa khoảng cách tới mốc thật–thật với
+  đàn bầu (0,70 → 0,51) và đàn tranh (0,69 → 0,44). Độ lệch trên tập con chỉ ~0,01, nhỏ hơn nhiều so với các chênh lệch này.
+- **Đàn tranh** tốt nhất (Top-1 0,89 so với trần 0,98). **Sáo trúc**: mô hình gốc đã sinh được tiếng sáo (0,98), LoRA không thêm gì
+  trên CLAP (VGGish thì có giảm). **Đàn bầu** yếu nhất: 73/96 clip LoRA bị nhận là đàn tranh; nhưng chính bộ phân loại cũng chỉ
+  nhận đúng 56% đàn bầu thật của người chơi test (nhầm sang đàn tranh), nên con số đàn bầu kém tin cậy.
+- F0 không thay đổi kết luận (khớp với "lợi từ F0 ≈ 0").
+- Số không so được với proposal (FAD 4,65, Top-1 88,4%): khác embedding, tập tham chiếu và bộ phân loại; proposal không ghi cách đo.
+  FAD tính với 40–145 clip tham chiếu nên bị lệch; chỉ so giữa các cấu hình.
 
 **run3** (Kaggle v4, 26/11/2026; checkpoint và `metrics.json` ở `outputs/kaggle_run3_v4/`, không commit):
 
