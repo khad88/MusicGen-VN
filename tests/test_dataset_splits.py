@@ -92,6 +92,37 @@ class DatasetSplitsTest(TestCase):
         rows = splits.statistics_by_instrument(groups, plan)
         self.assertEqual(sum(r["Số nguồn"] for r in rows), 2)
 
+    def test_same_channel_sources_stay_in_one_split(self):
+        groups = [{"source": s, "clips": n, "split": "unassigned", "instruments": "dan_tranh"}
+                  for s, n in [("hp1", 230), ("hp2", 200), ("hp3", 170), ("dh1", 60), ("dh2", 50), ("hl1", 55), ("hl2", 50)]]
+        channels = {"hp1": "Hai Phuong", "hp2": "Hai Phuong", "hp3": "Hai Phuong",
+                    "dh1": "Dan Huong", "dh2": "Dan Huong", "hl1": "Huyen Ly", "hl2": "Huyen Ly"}
+        plan = splits.propose(groups, channels=channels)
+        for channel in set(channels.values()):
+            self.assertEqual(len({plan[s] for s, c in channels.items() if c == channel}), 1, channel)
+        self.assertEqual(set(plan.values()), set(splits.SPLITS))
+        self.assertEqual(splits.channel_warnings(groups, plan, channels), [])
+        # không gom thì cùng kênh có thể rơi vào nhiều tập -> có cảnh báo
+        plain = splits.propose(groups)
+        self.assertTrue(any("nhiều tập" in w for w in splits.channel_warnings(groups, plain, channels)))
+
+    def test_single_channel_falls_back_to_sources_with_warning(self):
+        groups = [{"source": f"sao{i}", "clips": 40, "split": "unassigned", "instruments": "sao_truc"} for i in range(5)]
+        channels = {f"sao{i}": "Sao Truc Tay Bac" for i in range(5)}
+        plan = splits.propose(groups, channels=channels)
+        self.assertEqual(set(plan.values()), set(splits.SPLITS))      # vẫn chia được theo nguồn
+        warnings = splits.channel_warnings(groups, plan, channels)
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("chỉ có 1 kênh", warnings[0])
+
+    def test_load_source_channels(self):
+        raw = self.root / "data" / "raw"
+        (raw / "dan_bau" / "vid1").mkdir(parents=True)
+        (raw / "dan_bau" / "vid1" / "source.json").write_text(json.dumps({"video_id": "vid1", "channel": "A"}), encoding="utf-8")
+        (raw / "source_channels.json").write_text(json.dumps({"vid1": {"channel": "A"}, "vid2": {"channel": "B"},
+                                                              "vid3": {"channel": None}}), encoding="utf-8")
+        self.assertEqual(splits.load_source_channels(self.root / "data"), {"vid1": "A", "vid2": "B"})
+
     def test_duplicate_source_across_folders_is_one_group(self):
         duplicate = self.root / "duplicate"
         shutil.copytree(self.directories[0], duplicate)

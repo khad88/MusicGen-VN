@@ -40,24 +40,89 @@ def snapshot(directories):
     return rows, versions, documents
 
 
-def propose(groups, ratios=(80, 10, 10), preserve=False):
+def load_source_channels(data_dir):
+    """{video_id: tên kênh} từ data/raw/source_channels.json và data/raw/<nhạc cụ>/<video>/source.json.
+
+    Cùng kênh thường là cùng người chơi / phòng thu / nhạc cụ: để val/test độc lập thật sự, các video
+    cùng kênh nên nằm cùng một tập (giống quy tắc 'một bản thu chỉ ở một tập')."""
+    raw = Path(data_dir) / "raw"
+    channels = {}
+    cache = raw / "source_channels.json"
+    if cache.is_file():
+        for vid, info in json.loads(cache.read_text(encoding="utf-8")).items():
+            if info.get("channel"):
+                channels[vid] = info["channel"]
+    for path in raw.glob("*/*/source.json"):
+        info = json.loads(path.read_text(encoding="utf-8"))
+        if info.get("video_id") and info.get("channel"):
+            channels.setdefault(info["video_id"], info["channel"])
+    return channels
+
+
+def _units(groups, channels, n_splits):
+    """Gom nguồn theo kênh nếu nhạc cụ có đủ kênh (có clip) cho mọi tập cần chia; không thì từng nguồn một."""
+    label = {g["source"]: (channels or {}).get(g["source"], g["source"]) for g in groups}
+    if len({label[g["source"]] for g in groups if g["clips"]}) < n_splits:
+        label = {g["source"]: g["source"] for g in groups}
+    units = {}
+    for g in groups:
+        u = units.setdefault(label[g["source"]], {"source": label[g["source"]], "clips": 0, "splits": set(), "members": []})
+        u["clips"] += g["clips"]
+        u["splits"].add(g["split"])
+        u["members"].append(g["source"])
+    for u in units.values():
+        splits = u.pop("splits")
+        u["split"] = next(iter(splits)) if len(splits) == 1 else "unassigned"
+    return list(units.values())
+
+
+def propose(groups, ratios=(80, 10, 10), preserve=False, channels=None):
     """Đề xuất tập cho từng nguồn, cân tỷ lệ RIÊNG trong từng nhạc cụ.
 
     Nếu cân trên toàn bộ dataset, các nguồn lớn (vd. đàn tranh) dồn hết vào train và các nguồn
     nhỏ của một nhạc cụ khác lấp đầy val/test, khiến có nhạc cụ không có dữ liệu đánh giá
     (run2: val/test chỉ có sáo trúc). Mỗi nhạc cụ được chia độc lập; mỗi nguồn vẫn nằm trọn một tập.
+    channels ({source: kênh}): nếu nhạc cụ có ≥ số tập cần chia kênh khác nhau, các nguồn cùng kênh
+    được gom và luôn nằm cùng một tập; nếu không đủ kênh thì chia theo từng nguồn (xem channel_warnings).
     """
     if len(ratios) != 3 or any(not math.isfinite(v) or v < 0 for v in ratios) or sum(ratios) <= 0:
         raise ValueError("Tỷ lệ cần không âm và có tổng lớn hơn 0.")
     if not sum(g["clips"] for g in groups):
         raise ValueError("Hãy lưu kết quả nghe duyệt trước khi đề xuất chia tập.")
+    n_splits = sum(1 for r in ratios if r)
     strata = {}
     for group in groups:
         strata.setdefault(group.get("instruments", ""), []).append(group)
     result = {}
     for key in sorted(strata):
-        result.update(_propose_stratum(strata[key], ratios, preserve))
+        units = _units(strata[key], channels, n_splits)
+        unit_plan = _propose_stratum(units, ratios, preserve)
+        for u in units:
+            for source in u["members"]:
+                result[source] = unit_plan[u["source"]]
     return result
+
+
+def channel_warnings(groups, assignments=None, channels=None, ratios=(80, 10, 10)):
+    """Cảnh báo khi val/test không độc lập về kênh với train (cùng người chơi / phòng thu)."""
+    warnings = []
+    channels = channels or {}
+    n_splits = sum(1 for r in ratios if r)
+    for instrument in sorted({g.get("instruments", "") for g in groups if g["clips"]}):
+        mine = [g for g in groups if g.get("instruments", "") == instrument and g["clips"]]
+        by_channel = {}
+        for g in mine:
+            split = (assignments or {}).get(g["source"], g["split"])
+            by_channel.setdefault(channels.get(g["source"], g["source"]), set()).add(split)
+        known = {c for g in mine for c in [channels.get(g["source"])] if c}
+        if len(by_channel) < n_splits:
+            warnings.append(f"{instrument}: chỉ có {len(by_channel)} kênh ({', '.join(sorted(known)) or 'chưa rõ'}): "
+                            "val/test cùng người chơi với train, kết quả đánh giá sẽ lạc quan hơn thực tế.")
+            continue
+        for channel, splits in sorted(by_channel.items()):
+            if len(splits - {"unassigned"}) > 1:
+                warnings.append(f"{instrument}: kênh '{channel}' nằm ở nhiều tập ({', '.join(sorted(splits))}).")
+    return warnings
 
 
 def _propose_stratum(groups, ratios, preserve):

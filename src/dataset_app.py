@@ -13,6 +13,7 @@ import streamlit as st
 from dataset_workflow import (PROJECT_DIR, clip_path, discover_datasets, export_selection,
                               load_review, process_video, save_review, review_revision)
 from dataset_splits import (snapshot, propose, statistics, statistics_by_instrument, coverage_warnings,
+                            channel_warnings, load_source_channels,
                             apply_assignments, OPTIONS)
 
 INSTRUMENTS = {"sao_truc": "Sáo trúc", "dan_bau": "Đàn bầu", "dan_tranh": "Đàn tranh"}
@@ -35,7 +36,7 @@ def split_panel(directories, data_dir, export_sources):
         if sum(ratios) != 100:
             st.warning("Tổng tỷ lệ cần bằng 100%.")
         if st.button("Đề xuất chia tập", key="propose_splits", disabled=sum(ratios) != 100):
-            assignments = propose(groups, ratios, preserve)
+            assignments = propose(groups, ratios, preserve, channels=load_source_channels(data_dir))
             st.session_state["split_preview"] = {
                 "versions": versions, "ratios": ratios, "preserve": preserve,
                 "rows": [{"source": g["source"], "clips": g["clips"], "split": assignments[g["source"]]} for g in groups],
@@ -57,7 +58,8 @@ def split_panel(directories, data_dir, export_sources):
                        if ratio and not any(g["clips"] and assignments.get(g["source"]) == s for g in groups)]
             if missing:
                 st.warning("Chưa có clip đã duyệt trong: " + ", ".join(missing) + ". Cần thêm nguồn độc lập hoặc chỉnh phân tập.")
-            for warning in coverage_warnings(groups, assignments, ratios):
+            for warning in coverage_warnings(groups, assignments, ratios) + channel_warnings(
+                    groups, assignments, load_source_channels(data_dir), ratios):
                 st.warning(warning)
             st.caption("80/10/10 là mục tiêu gần đúng; không cắt một nguồn sang nhiều tập để ép tỷ lệ.")
             if stale:
