@@ -18,7 +18,7 @@ flowchart LR
 
 | Phần | Trạng thái |
 |---|---|
-| Dataset | 1.287 clip 4 s (32 kHz mono) từ 19 bản thu; chia train/val/test theo bản thu **và** theo nhạc cụ; mỗi clip có đường F0 200 khung và caption tiếng Anh theo thuộc tính |
+| Dataset | 1.808 clip 4 s (32 kHz mono) từ 28 bản thu, 9 kênh YouTube; chia train/val/test theo nhạc cụ và **theo kênh** (đàn bầu và đàn tranh có val/test không trùng người chơi với train; sáo trúc mới có 1 kênh); mỗi clip có đường F0 200 khung và caption tiếng Anh theo thuộc tính. Bản này chưa upload; run3 dùng bản 1.287 clip |
 | LoRA (run3) | Test loss trung bình 3,467 → **3,430** (−1,0%; đàn bầu −1,9%). r = 4 trên q/v self-attention + k/v cross-attention, chọn bằng quét tham số |
 | Điều khiển cao độ (F0) | **Chưa đạt.** FiLM, cross-attention và Hz trong câu đều không giúp mô hình bám cao độ (tương quan quỹ đạo ≈ 0) |
 | Chất lượng âm thanh | Hết lỗi tắt dần sau khi đổi cách lấy mẫu sang mặc định MusicGen (T = 1,0, top-k 250) |

@@ -20,7 +20,7 @@ RTF 0,70 (2,8 s trên T4) · VRAM 7,8 GB · so sánh với Full Fine-tuning và 
 | Proposal | Thực tế | Trạng thái |
 |---|---|---|
 | Dữ liệu `NTQAI/Vietnamese-Traditional-Music` | Tự thu thập từ YouTube, nghe duyệt, đưa lên HF `vn-traditional-instruments/vietnamese-traditional-instruments` | Điều chỉnh |
-| 4.500 cặp | 1.287 clip, 19 nguồn (bản 25/11/2026, revision `66201ba`) | Điều chỉnh |
+| 4.500 cặp | 1.808 clip, 28 nguồn, 9 kênh (bản export 28/11/2026, chưa upload). run3 dùng bản 1.287 clip / 19 nguồn (revision `66201ba`) | Điều chỉnh |
 | 24 kHz | **32 kHz**: EnCodec của `musicgen-small` chạy ở 32 kHz; 24 kHz sai với model này | Điều chỉnh |
 | Cắt 4 s, gối 2 s, chuẩn hóa −16 LUFS, pYIN, spectral centroid | Như vậy | Đúng như proposal |
 | Phát hiện âm thanh bằng độ phẳng phổ, bỏ đoạn SNR < 25 dB | Lọc RMS + tỉ lệ khung có cao độ; thêm **tỉ lệ năng lượng hài âm** để loại nhạc đệm (`src/preprocess/solo_check.py`). SNR không đo được khi không có bản thu sạch | Điều chỉnh |
@@ -30,17 +30,22 @@ RTF 0,70 (2,8 s trên T4) · VRAM 7,8 GB · so sánh với Full Fine-tuning và 
 | Âm sắc sáng/trầm suy từ centroid | Chỉ dùng mức tương đối trong từng nhạc cụ (tam phân vị); không tự gán tính từ | Điều chỉnh |
 | Chia 80/10/10 theo bản thu | Theo bản thu **và theo từng nhạc cụ**. Bản đầu chia trên toàn bộ dataset nên val/test chỉ có sáo trúc | Điều chỉnh |
 | — | val/test chỉ giữ các cửa sổ không chồng nhau | Thêm |
-| Người nghe duyệt toàn bộ | Hai nguồn đàn bầu mới (`Ha3LTii7NWM`, `u8SYsMP3STo`) được **duyệt tự động** bằng tỉ lệ hài âm ≥ 0,72, theo đồng ý của nhóm; đánh dấu `review_method="auto_harmonic_filter"`. Hai video lẫn nhạc đệm (`9-4a6IHcTv0`, `dJBPWgQsgQA`) đã bị chuyển sang `data/excluded/` | Điều chỉnh |
+| Người nghe duyệt toàn bộ | 11 nguồn mới (đàn bầu: `Ha3LTii7NWM`, `u8SYsMP3STo`, `nwlc6fAyShk`, `_tmolZo2STo`, `ly9_qTL1WJ4`, `MktJ-z7qBco`; đàn tranh: `pAAZl-Q7KXU`, `1Eie0897f24`, `ySHPO_3mXog`, `0-PY8ksNVWQ`, `z91igUGeLz8`) được **duyệt tự động** bằng tỉ lệ hài âm (đàn bầu ≥ 0,72, đàn tranh ≥ 0,65; ngưỡng lấy từ các nguồn người đã duyệt), theo đồng ý của nhóm; đánh dấu `review_method="auto_harmonic_filter"`. Hai video lẫn nhạc đệm (`9-4a6IHcTv0`, `dJBPWgQsgQA`) đã bị chuyển sang `data/excluded/` | Điều chỉnh |
 
-**Phân bố hiện tại** (clip / số nguồn):
+**Phân bố hiện tại** (bản 28/11/2026; clip / số nguồn, val/test đã bỏ cửa sổ chồng nhau):
 
-| | train | validation | test |
-|---|---|---|---|
-| Đàn bầu | 240 / 2 | 41 / 1 | 23 / 1 |
-| Đàn tranh | 435 / 2 | 87 / 1 | 73 / 1 |
-| Sáo trúc | 348 / 8 | 15 / 1 | 25 / 2 |
+| | train | validation | test | Kênh: train → val → test |
+|---|---|---|---|---|
+| Đàn bầu | 382 / 5 | 75 / 2 | 70 / 1 | Huyền Ly + Đàn Hương → Đức Mỏng → Nguyên Khải |
+| Đàn tranh | 753 / 4 | 83 / 3 | 57 / 2 | Hải Phượng → Đàn Hương → Huyền Ly |
+| Sáo trúc | 348 / 8 | 15 / 1 | 25 / 2 | cả 3 tập đều là "Sáo Trúc Tây Bắc" |
 
-Tập đánh giá còn nhỏ (thường 1 nguồn mỗi tập), nên số liệu theo từng nhạc cụ dao động nhiều.
+**Chia theo kênh YouTube** (thêm 28/11): các video cùng kênh thường cùng người chơi, phòng thu, nhạc cụ, nên được
+xếp cùng một tập. Đàn bầu và đàn tranh giờ có val/test **không trùng người chơi** với train. Sáo trúc chỉ có
+1 kênh, nên val/test của sáo trúc vẫn cùng người chơi với train và số liệu sẽ lạc quan hơn thực tế.
+Lưu ý: run2/run3 đánh giá trên bản cũ, nơi val/test cùng kênh với train ở cả 3 nhạc cụ.
+
+Tập đánh giá vẫn nhỏ (15–83 clip mỗi nhạc cụ mỗi tập), nên số liệu theo từng nhạc cụ còn dao động.
 
 ## Đề xuất 2: LoRA
 
