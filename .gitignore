@@ -99,3 +99,7 @@ docs/thesis/*.log
 ~$*.doc*
 ~$*.ppt*
 ~$*.xls*
+
+# Ghi chú nội bộ, không đưa lên git
+PROPOSAL_VS_IMPLEMENTATION.md
+reports/
