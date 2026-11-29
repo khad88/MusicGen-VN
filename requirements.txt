@@ -7,6 +7,9 @@ librosa>=0.10.0
 soundfile>=0.12.0
 pyloudnorm>=0.1.0
 scipy>=1.10.0
+# Chỉnh cao độ sau khi sinh (src/pitch_retune)
+praat-parselmouth>=0.4.3
+pyworld>=0.3.4
 gradio>=4.0.0
 tqdm
 numpy

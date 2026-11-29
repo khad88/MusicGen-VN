@@ -34,6 +34,13 @@ and 13% near-silent frames on the run3 checkpoint, vs +0.2 dB / 0% with the defa
 WAVs go to `outputs/studio/`; A/B mode also serves the notebook's `outputs/lora_inference/*_real_ref.wav`.
 Don't assume other files mentioned in the planning docs exist; verify first.
 
+`src/pitch_retune/` (+ CLI `src/retune_audio.py`, tests `tests/test_pitch_retune.py`) is a **separate post-generation
+pitch step**: the model generates without any pitch conditioning, then PSOLA (Praat via `praat-parselmouth`, default)
+or WORLD (`pyworld`) imposes a note-based target (`hold:C4`, `glide:Hò4>Xê4`, `vibrato:A4`, `melody:C4/1,D4/1`;
+Hò/Xự/Xang/Xê/Cống accepted). Pitch accuracy comes from signal processing, not the model — say so when reporting it.
+On run4 LoRA samples PSOLA reached 0.66–1.0 frames within 50 cents (independent pYIN check) vs ~0 before; WORLD
+loses voicing on generated audio (harvest finds few voiced frames), so keep PSOLA as default. Not wired into Studio.
+
 ### Planning docs vs. reality — read this before trusting any spec number
 
 The full, maintained comparison (proposal by proposal, with measured numbers and where the evidence lives) is
