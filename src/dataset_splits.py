@@ -25,19 +25,37 @@ def snapshot(directories):
             if not source:
                 raise ValueError("Thiếu mã nguồn bản thu.")
             group = groups.setdefault(source, {"source": source, "clips": 0, "total": 0,
-                                               "splits": set(), "instruments": set()})
+                                               "splits": set(), "instruments": set(), "windows": []})
             split = record.get("split", "train")
             group["splits"].add("val" if split == "validation" else split)
             group["instruments"].add(record.get("instrument_id", "unknown"))
             group["total"] += 1
-            group["clips"] += int(record.get("review_status") == "approved" and record.get("caption_status") == "reviewed")
+            approved = record.get("review_status") == "approved" and record.get("caption_status") == "reviewed"
+            group["clips"] += int(approved)
+            if approved and "start_time_s" in record and "end_time_s" in record:
+                group["windows"].append((float(record["start_time_s"]), float(record["end_time_s"])))
     rows = []
     for source, group in sorted(groups.items()):
+        group["eval_clips"] = _non_overlapping(group.pop("windows")) if group["clips"] else 0
         splits = group.pop("splits")
         group["split"] = next(iter(splits)) if len(splits) == 1 else "conflict"
         group["instruments"] = ", ".join(sorted(group["instruments"]))
         rows.append(group)
     return rows, versions, documents
+
+
+def _non_overlapping(windows):
+    """Số cửa sổ còn lại khi chỉ giữ các cửa sổ không chồng nhau (đúng như export làm với val/test)."""
+    kept, last_end = 0, float("-inf")
+    for start, end in sorted(windows):
+        if start >= last_end - 1e-6:
+            kept, last_end = kept + 1, end
+    return kept
+
+
+def _size(group, split):
+    """Số clip một nguồn đóng góp cho tập khi export: train giữ mọi cửa sổ, val/test chỉ cửa sổ không chồng nhau."""
+    return group.get("eval_clips", group["clips"]) if split in ("val", "test") else group["clips"]
 
 
 def load_source_channels(data_dir):
@@ -66,8 +84,10 @@ def _units(groups, channels, n_splits):
         label = {g["source"]: g["source"] for g in groups}
     units = {}
     for g in groups:
-        u = units.setdefault(label[g["source"]], {"source": label[g["source"]], "clips": 0, "splits": set(), "members": []})
+        u = units.setdefault(label[g["source"]], {"source": label[g["source"]], "clips": 0, "eval_clips": 0,
+                                                  "splits": set(), "members": []})
         u["clips"] += g["clips"]
+        u["eval_clips"] += g.get("eval_clips", g["clips"])
         u["splits"].add(g["split"])
         u["members"].append(g["source"])
     for u in units.values():
@@ -125,33 +145,71 @@ def channel_warnings(groups, assignments=None, channels=None, ratios=(80, 10, 10
     return warnings
 
 
+EXHAUSTIVE_MAX_UNITS = 12      # 3^12 ≈ 531 nghìn cách chia: vẫn nhanh; nhiều hơn thì gán tham lam
+
+
 def _propose_stratum(groups, ratios, preserve):
-    total = sum(g["clips"] for g in groups)
-    targets = {s: total * r / sum(ratios) for s, r in zip(SPLITS, ratios)}
-    active = [s for s in SPLITS if targets[s] > 0]
-    result, counts, sources = {}, Counter(), Counter()
-    remaining = []
+    """Chia các đơn vị (nguồn hoặc kênh) của một nhạc cụ sao cho tỉ lệ SỐ CLIP KHI EXPORT gần ratios nhất.
+
+    Val/test chỉ giữ cửa sổ không chồng nhau (≈ một nửa số clip), nên cân trên số clip đã duyệt sẽ làm val/test
+    nhỏ hơn tỉ lệ yêu cầu khoảng 2 lần (bản 28/11: sáo trúc 348/15/25). Dùng _size() cho từng tập."""
+    shares = {s: r / sum(ratios) for s, r in zip(SPLITS, ratios)}
+    active = [s for s in SPLITS if shares[s] > 0]
+    result, fixed, remaining = {}, [], []
     for group in groups:
         if preserve and group["split"] in SPLITS:
             result[group["source"]] = group["split"]
-            counts[group["split"]] += group["clips"]
-            sources[group["split"]] += int(group["clips"] > 0)
+            fixed.append((group, group["split"]))
         elif group["clips"]:
             remaining.append(group)
         else:
             result[group["source"]] = "unassigned"
     remaining.sort(key=lambda g: (-g["clips"], g["source"]))
+    if remaining and len(remaining) <= EXHAUSTIVE_MAX_UNITS:
+        result.update(_exhaustive(remaining, fixed, shares, active))
+        return result
+    targets = {s: sum(g["clips"] for g in groups) * shares[s] for s in SPLITS}
+    counts, sources = Counter(), Counter()
+    for group, split in fixed:
+        counts[split] += _size(group, split)
+        sources[split] += int(group["clips"] > 0)
     for index, group in enumerate(remaining):
         empty = [s for s in active if not sources[s]]
         # Khi đủ nguồn, dành ít nhất một bản thu đã duyệt cho mỗi tập yêu cầu.
         choices = empty if len(remaining) - index == len(empty) else active
         def error(split):
-            return sum((counts[s] + (group["clips"] if s == split else 0) - targets[s]) ** 2 for s in SPLITS)
+            return sum((counts[s] + (_size(group, s) if s == split else 0) - targets[s]) ** 2 for s in SPLITS)
         split = min(choices, key=error)
         result[group["source"]] = split
-        counts[split] += group["clips"]
+        counts[split] += _size(group, split)
         sources[split] += 1
     return result
+
+
+def _exhaustive(remaining, fixed, shares, active):
+    """Thử mọi cách gán remaining vào các tập active; chọn cách có tỉ lệ export gần shares nhất.
+
+    Nếu đủ đơn vị, mọi tập active phải có ít nhất một đơn vị. Hòa thì lấy cách gặp trước theo thứ tự
+    (đơn vị lớn trước, tập theo thứ tự train/val/test) -> kết quả xác định, không phụ thuộc thứ tự đầu vào."""
+    from itertools import product
+    base = Counter()
+    for group, split in fixed:
+        base[split] += _size(group, split)
+    fixed_splits = {split for group, split in fixed if group["clips"]}
+    need_all = len(remaining) + len(fixed_splits) >= len(active)
+    sizes = [{s: _size(g, s) for s in active} for g in remaining]
+    best, best_err = None, float("inf")
+    for combo in product(range(len(active)), repeat=len(remaining)):
+        if need_all and len(set(combo) | {active.index(s) for s in fixed_splits}) < len(active):
+            continue
+        counts = Counter(base)
+        for k, idx in enumerate(combo):
+            counts[active[idx]] += sizes[k][active[idx]]
+        total = sum(counts.values())
+        err = sum((counts[s] / total - shares[s]) ** 2 for s in SPLITS) if total else 0.0
+        if err < best_err - 1e-12:
+            best, best_err = combo, err
+    return {g["source"]: active[idx] for g, idx in zip(remaining, best)}
 
 
 def statistics_by_instrument(groups, assignments=None):
@@ -160,9 +218,10 @@ def statistics_by_instrument(groups, assignments=None):
     for group in groups:
         split = (assignments or {}).get(group["source"], group["split"])
         key = (group.get("instruments", ""), split)
-        row = rows.setdefault(key, {"Nhạc cụ": key[0], "Tập": split, "Số nguồn": 0, "Clip đã duyệt": 0})
+        row = rows.setdefault(key, {"Nhạc cụ": key[0], "Tập": split, "Số nguồn": 0, "Clip đã duyệt": 0, "Clip khi export": 0})
         row["Số nguồn"] += int(group["clips"] > 0)
         row["Clip đã duyệt"] += group["clips"]
+        row["Clip khi export"] += _size(group, split)
     order = {s: i for i, s in enumerate((*SPLITS, "unassigned", "conflict"))}
     return sorted(rows.values(), key=lambda r: (r["Nhạc cụ"], order.get(r["Tập"], 9)))
 
@@ -182,13 +241,18 @@ def coverage_warnings(groups, assignments=None, ratios=(80, 10, 10)):
 
 def statistics(groups, assignments=None):
     total = sum(g["clips"] for g in groups)
+    split_of = {g["source"]: (assignments or {}).get(g["source"], g["split"]) for g in groups}
+    exported = sum(_size(g, split_of[g["source"]]) for g in groups if split_of[g["source"]] in SPLITS)
     result = []
     for split in (*OPTIONS, "conflict"):
-        selected = [g for g in groups if (assignments or {}).get(g["source"], g["split"]) == split]
+        selected = [g for g in groups if split_of[g["source"]] == split]
         clips = sum(g["clips"] for g in selected)
+        export = sum(_size(g, split) for g in selected) if split in SPLITS else 0
         if selected or split in SPLITS:
             result.append({"Tập": split, "Số nguồn": len(selected), "Clip đã duyệt": clips,
-                           "Tỷ lệ (%)": round(100 * clips / total, 2) if total else 0})
+                           "Tỷ lệ (%)": round(100 * clips / total, 2) if total else 0,
+                           "Clip khi export": export,
+                           "Tỷ lệ export (%)": round(100 * export / exported, 2) if exported else 0})
     return result
 
 

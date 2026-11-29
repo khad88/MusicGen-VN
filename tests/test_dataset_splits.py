@@ -68,6 +68,22 @@ class DatasetSplitsTest(TestCase):
         stats = splits.statistics(groups, plan)
         self.assertEqual([r["Tỷ lệ (%)"] for r in stats], [80, 10, 10])
 
+    def test_ratio_targets_exported_clips(self):
+        # val/test chỉ giữ cửa sổ không chồng nhau (≈ 1/2): cân trên số clip export, không phải số clip đã duyệt
+        sizes = [60, 55, 50, 45, 40, 35, 30, 25, 20, 15, 12]
+        groups = [{"source": f"sao{i}", "clips": n, "eval_clips": (n + 1) // 2, "split": "unassigned", "instruments": "sao_truc"}
+                  for i, n in enumerate(sizes)]
+        plan = splits.propose(groups)
+        stats = {r["Tập"]: r for r in splits.statistics(groups, plan)}
+        for split, target in (("train", 80), ("val", 10), ("test", 10)):
+            self.assertAlmostEqual(stats[split]["Tỷ lệ export (%)"], target, delta=2.5, msg=stats)
+        self.assertEqual(plan, splits.propose(list(reversed(groups))))
+
+    def test_snapshot_counts_non_overlapping_windows(self):
+        groups, _, _ = splits.snapshot(self.directories)
+        # fixture: cửa sổ 0–4, 2–6, 4–8 s -> giữ 0–4 và 4–8
+        self.assertTrue(all(g["clips"] == 3 and g["eval_clips"] == 2 for g in groups), groups)
+
     def test_split_is_balanced_within_each_instrument(self):
         # Cân toàn cục sẽ dồn 3 nguồn lớn của đàn tranh vào train và để sáo trúc lấp val/test.
         groups = ([{"source": f"tranh{i}", "clips": n, "split": "unassigned", "instruments": "dan_tranh"}
