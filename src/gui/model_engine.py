@@ -31,10 +31,12 @@ FRAME_RATE = 50          # EnCodec 32 kHz -> 50 frames / second
 
 
 def resolve_checkpoint() -> Path:
-    """MUSICGEN_VN_CKPT (file) > checkpoints/run4/… > checkpoints/run3/… > checkpoints/musicgen_vn_lora.pt (run2)."""
+    """MUSICGEN_VN_CKPT (file) > checkpoints/run6/… > run4 > run3 > checkpoints/musicgen_vn_lora.pt (run2).
+
+    run6: LoRA chỉ học âm sắc (không bộ điều kiện F0); cao độ, nếu cần, chỉnh sau khi sinh (src/pitch_retune)."""
     if os.environ.get("MUSICGEN_VN_CKPT"):
         return Path(os.environ["MUSICGEN_VN_CKPT"])
-    for run in ("run4", "run3"):
+    for run in ("run6", "run4", "run3"):
         candidate = CHECKPOINT_DIR / run / "musicgen_vn_lora_best.pt"
         if candidate.exists():
             return candidate
@@ -70,18 +72,18 @@ def load_arch_config(ckpt: Path) -> Dict[str, Any]:
     if meta.exists():
         data = json.loads(meta.read_text(encoding="utf-8"))
         cfg = data.get("config", {})
-        # run3 và run4 dùng cùng kiến trúc F0Conditioner; run4 chỉ khác dữ liệu và tăng cường.
-        if data.get("run") in ("run3", "run4") or "lora_target_modules" in data:
+        # run3/run4: LoRA + F0Conditioner; run5/run6: LoRA chỉ âm sắc (USE_F0=False, không có bộ điều kiện F0).
+        if data.get("run") in ("run3", "run4", "run5", "run6") or "lora_target_modules" in data:
             rank = int(cfg["LORA_R"])
             return {"arch": "run3", "run": data.get("run", "run3"), "LORA_R": rank,
                     "LORA_ALPHA": int(data.get("lora_alpha", 2 * rank)),
-                    "LORA_TARGETS": data["lora_target_modules"],
+                    "LORA_TARGETS": data["lora_target_modules"], "USE_F0": bool(cfg.get("USE_F0", True)),
                     "F0_FILM": bool(cfg.get("F0_FILM", True)), "F0_CROSS_ATTN": bool(cfg.get("F0_CROSS_ATTN", False)),
-                    "F0_EPS": float(cfg["F0_EPS"]), "F0_CHANNELS": int(cfg["F0_CHANNELS"]),
+                    "F0_EPS": float(cfg.get("F0_EPS", 0.5)), "F0_CHANNELS": int(cfg.get("F0_CHANNELS", 256)),
                     "F0_TOKEN_STRIDE": int(cfg.get("F0_TOKEN_STRIDE", 4)), "F0_LOOKAHEAD": int(cfg.get("F0_LOOKAHEAD", 0)),
                     "F0_SPLINE_MAX_GAP": int(cfg.get("F0_SPLINE_MAX_GAP", 0)),
                     "TEMPERATURE": cfg.get("TEMPERATURE"), "TOP_P": cfg.get("TOP_P"),
-                    "GUIDANCE_SCALE": cfg.get("GUIDANCE_SCALE")}
+                    "GUIDANCE_SCALE": (data.get("sampling") or {}).get("guidance", cfg.get("GUIDANCE_SCALE"))}
     return dict(RUN2_DEFAULTS)
 
 
@@ -347,10 +349,11 @@ class MusicGenVNEngine:
         hidden = model.config.decoder.hidden_size
         if a["arch"] == "run3":
             attr = "f0_conditioner"
+        if a["arch"] == "run3" and a.get("USE_F0", True):
             model.decoder.f0_conditioner = _run3_conditioner_cls()(
                 hidden, a["F0_CHANNELS"], a["F0_EPS"], film=a["F0_FILM"], cross=a["F0_CROSS_ATTN"],
                 stride=a["F0_TOKEN_STRIDE"])
-        else:
+        elif a["arch"] != "run3":
             attr = "f0_encoder"
             if any("f0_encoder" in k for k in state):
                 model.decoder.f0_encoder = _run2_encoder_cls()(hidden, a["F0_CHANNELS"], a["F0_EPS"])

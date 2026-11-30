@@ -35,6 +35,10 @@ from pydantic import BaseModel, Field
 import model_engine
 from model_engine import ENGINE
 
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))     # src/: dùng mô-đun chỉnh cao độ tách riêng
+from pitch_retune import PitchTarget, retune                     # noqa: E402
+
 BASE_DIR = Path(__file__).resolve().parent
 TEMPLATES_DIR = BASE_DIR / "templates"
 STATIC_DIR = BASE_DIR / "static"
@@ -193,9 +197,12 @@ def run_generation(req: GenerateRequest) -> Dict[str, Any]:
     curve = build_f0_curve(req.f0, req.duration)
     take_id = time.strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:6]
 
+    # Checkpoint không có bộ điều kiện F0 (run5/run6): mô hình chỉ lo âm sắc; nếu có mục tiêu cao độ thì thêm một bản
+    # đã chỉnh cao độ sau khi sinh (PSOLA, xử lý tín hiệu — tách riêng khỏi mô hình), cạnh bản gốc của LoRA.
+    retune_after = curve is not None and not ENGINE.status.has_f0_encoder
     plan = []
     if req.mode in ("lora", "compare"):
-        plan.append(("lora", "MusicGen-VN · LoRA" + (" + F0" if curve is not None else ""), True))
+        plan.append(("lora", "MusicGen-VN · LoRA" + (" + F0" if curve is not None and not retune_after else ""), True))
     if req.mode in ("base", "compare"):
         plan.append(("base", "MusicGen gốc · zero-shot", False))
 
@@ -214,6 +221,20 @@ def run_generation(req: GenerateRequest) -> Dict[str, Any]:
             "elapsed": round(elapsed, 2), "rtf": round(elapsed / req.duration, 2),
             "analysis": analyse(audio, sr),
         })
+        if key == "lora" and retune_after:
+            t0 = time.perf_counter()
+            target = PitchTarget(times=np.arange(len(curve)) / model_engine.FRAME_RATE,
+                                 midi=69.0 + 12.0 * np.log2(np.asarray(curve, dtype=float) / 440.0))
+            tuned, report = retune(audio, sr, target, instrument=inst["id"], method="auto")
+            extra = time.perf_counter() - t0
+            variants.append({
+                "key": "retuned", "label": f"LoRA + chỉnh cao độ sau khi sinh ({report['method']})",
+                "audio_url": _save_wav(tuned, sr, f"{take_id}_{inst['id']}_retuned"),
+                "elapsed": round(elapsed + extra, 2), "rtf": round((elapsed + extra) / req.duration, 2),
+                "analysis": analyse(tuned, sr),
+                "retune": {"method": report["method"], **{k: {m: (None if v != v else round(v, 3)) for m, v in report[k].items()}
+                                                           for k in ("before", "after")}},
+            })
 
     if req.mode == "compare":
         ref = _reference_clip(inst, req.duration)
@@ -227,8 +248,10 @@ def run_generation(req: GenerateRequest) -> Dict[str, Any]:
 
     if req.f0.type != "none" and req.mode == "base":
         note = "Mô hình gốc không có nhánh F0 — mục tiêu cao độ bị bỏ qua."
-    elif curve is not None and not ENGINE.status.has_f0_encoder:
-        note = "Checkpoint không có f0_encoder — mục tiêu cao độ bị bỏ qua."
+    elif retune_after and req.mode != "base":
+        note = ("Mô hình này chỉ học âm sắc. Cao độ được chỉnh sau khi sinh bằng xử lý tín hiệu, không phải mô hình tự sinh: "
+                "đàn bầu áp đúng đường cao độ (PSOLA); đàn tranh và sáo trúc chỉ dịch giọng cả clip về nốt mục tiêu "
+                "(phase vocoder), vì PSOLA làm mất tiếng gảy/tiếng hơi. Nghe cả hai làn để so sánh.")
     else:
         note = None
 
@@ -270,13 +293,17 @@ def _readable_targets(targets) -> List[str]:
         m = re.search(rf"{block}\\\.\(([^)]*)\)", targets)
         if m:
             names.append(f"{'/'.join(p.replace('_proj', '') for p in m.group(1).split('|'))} {label}")
+    if "fc1|fc2" in targets:
+        names.append("FFN (fc1/fc2)")
     return names or [targets]
 
 
 @app.get("/api/status")
 async def status():
     s, a = ENGINE.status, ENGINE.arch
-    if a["arch"] == "run3":
+    if a["arch"] == "run3" and not a.get("USE_F0", True):
+        f0_mode = "không (chỉ âm sắc); cao độ chỉnh sau khi sinh bằng PSOLA"
+    elif a["arch"] == "run3":
         f0_mode = "FiLM + token cao độ trong cross-attention" if a.get("F0_CROSS_ATTN") else "FiLM"
     else:
         f0_mode = "FiLM"

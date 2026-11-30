@@ -20,8 +20,9 @@ Code is split across two places:
   model/training code — there is no equivalent `.py` script for it.
 
 `src/gui/` is the "Web Studio" (FastAPI + vanilla JS, not Gradio as the planning docs say). It runs the
-**real** checkpoint. `src/gui/model_engine.py` supports two architectures: it prefers
-`checkpoints/run4/musicgen_vn_lora_best.pt`, then `checkpoints/run3/...`, and rebuilds it from the sibling `.json` written by
+**real** checkpoint. `src/gui/model_engine.py` prefers `checkpoints/run6/musicgen_vn_lora_best.pt` (timbre-only LoRA:
+`USE_F0=False`, LoRA r=16 on q/v/out self-attn + k/v/out cross-attn + fc1/fc2, no pitch conditioner — the current best
+model, see `notebooks/run6_lora_timbre_v5.ipynb`), then run4, then run3. For run3/run4 it rebuilds from the sibling `.json` written by
 `notebooks/run4_lora_f0_pitchshift.ipynb` / `run3_lora_f0_v3.ipynb` (same architecture) (LoRA target regex + rank, `F0Conditioner` with FiLM + cross-attention pitch
 tokens, semitone grid, zero grid = "no pitch target"); otherwise it falls back to the run2 layout
 (`checkpoints/musicgen_vn_lora.pt`: `F0TrajectoryEncoder` + LoRA r=16 on q/k/v, FiLM only). `MUSICGEN_VN_CKPT`
@@ -38,8 +39,13 @@ Don't assume other files mentioned in the planning docs exist; verify first.
 pitch step**: the model generates without any pitch conditioning, then PSOLA (Praat via `praat-parselmouth`, default)
 or WORLD (`pyworld`) imposes a note-based target (`hold:C4`, `glide:Hò4>Xê4`, `vibrato:A4`, `melody:C4/1,D4/1`;
 Hò/Xự/Xang/Xê/Cống accepted). Pitch accuracy comes from signal processing, not the model — say so when reporting it.
-On run4 LoRA samples PSOLA reached 0.66–1.0 frames within 50 cents (independent pYIN check) vs ~0 before; WORLD
-loses voicing on generated audio (harvest finds few voiced frames), so keep PSOLA as default. Not wired into Studio.
+Default `method="auto"`: đàn bầu → PSOLA (follows the target contour, keeps timbre: Top-1 1.00 at ±7 st on real
+clips); đàn tranh / sáo trúc → `transpose` (phase-vocoder shift of the whole clip so its median hits the target median;
+keeps melody and timbre, Top-1 0.94–1.00). PSOLA on those two destroys the pluck/breath (real sáo trúc drops to
+0.38–0.50 Top-1, mostly classified as đàn bầu — even at 0 st), so don't switch them back without re-measuring. WORLD
+loses voicing on generated audio; comparison only. In Studio, when the checkpoint has no pitch conditioner (run6) and
+the user sets a pitch target, `app.py` returns the raw LoRA take plus a `retuned` lane with before/after accuracy and
+the method used, and a note saying the pitch comes from signal processing.
 
 ### Planning docs vs. reality — read this before trusting any spec number
 

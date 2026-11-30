@@ -25,7 +25,7 @@ def main() -> None:
     ap.add_argument("--target", required=True,
                     help="hold:C4 | glide:C4>G4 | vibrato:A4[:cent:Hz] | melody:C4/1,D4/1,F4/2 (nhận cả Hò/Xự/Xang/Xê/Cống)")
     ap.add_argument("--instrument", choices=sorted(INSTRUMENTS), help="dải đo cao độ theo nhạc cụ")
-    ap.add_argument("--method", choices=METHODS, default="psola")
+    ap.add_argument("--method", choices=METHODS, default="auto", help="auto: đàn bầu -> psola, đàn tranh/sáo trúc -> transpose")
     ap.add_argument("--output", type=Path, help="mặc định: <input>_retuned_<method>.wav")
     args = ap.parse_args()
 

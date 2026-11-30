@@ -1,8 +1,13 @@
-"""Áp đường cao độ mục tiêu lên audio đã sinh (PSOLA của Praat hoặc vocoder WORLD) và đo độ khớp.
+"""Áp cao độ mục tiêu lên audio đã sinh và đo độ khớp.
 
-Cả hai cách đều giữ đường bao phổ (âm sắc) và chỉ thay cao độ ở các đoạn có cao độ; đoạn lặng/tiếng hơi giữ
-nguyên. Phù hợp với nhạc cụ một bè (đàn bầu, sáo trúc). Đàn tranh thường có nhiều dây ngân chồng nhau nên kết
-quả kém hơn.
+Các cách:
+- ``psola`` (Praat): áp đúng đường cao độ theo thời gian (giữ nốt, luyến, rung). Giữ âm sắc đàn bầu tốt; nhưng làm
+  mất tiếng hơi của sáo trúc và tiếng gảy của đàn tranh (đo trên clip thật: sáo trúc chỉ còn 0,38–0,50 được bộ phân
+  loại nhận là sáo, đa số thành "đàn bầu").
+- ``transpose``: dịch giọng cả clip bằng phase vocoder sao cho cao độ trung vị khớp trung vị của mục tiêu; giữ giai
+  điệu và âm sắc gốc (sáo trúc / đàn tranh vẫn 0,94–1,00), nhưng không áp hình dạng đường cao độ.
+- ``world``: vocoder WORLD; thường mất phần có cao độ trên audio sinh ra, chỉ để so sánh.
+- ``auto``: đàn bầu -> psola; đàn tranh, sáo trúc -> transpose (bảng đo ở PROPOSAL_VS_IMPLEMENTATION.md).
 """
 
 from __future__ import annotations
@@ -21,7 +26,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from preprocess.instruments import f0_search_range  # noqa: E402  (dải cao độ của từng nhạc cụ)
 
 DEFAULT_RANGE = (60.0, 2100.0)
-METHODS = ("psola", "world")
+METHODS = ("auto", "psola", "transpose", "world")
+AUTO_METHOD = {"dan_bau": "psola", "dan_tranh": "transpose", "sao_truc": "transpose"}
 
 
 def _range(instrument: Optional[str]) -> Tuple[float, float]:
@@ -73,11 +79,27 @@ def _world(x: np.ndarray, sr: int, target: PitchTarget, lo: float, hi: float) ->
     return pw.synthesize(new_f0, sp, ap, sr, period)
 
 
+def _transpose(x: np.ndarray, sr: int, target: PitchTarget, instrument: Optional[str]) -> np.ndarray:
+    import librosa
+    _, midi = measure_pitch(x, sr, instrument)
+    if not np.isfinite(midi).any():
+        return x.copy()
+    steps = float(np.median(target.midi) - np.nanmedian(midi))
+    return librosa.effects.pitch_shift(x.astype(np.float32), sr=sr, n_steps=steps).astype(np.float64)
+
+
+def _note_error(times: np.ndarray, midi: np.ndarray, target: PitchTarget) -> float:
+    """|trung vị cao độ đo được − trung vị mục tiêu| (cent)."""
+    return float(abs(100.0 * (np.nanmedian(midi) - np.median(target.midi)))) if np.isfinite(midi).any() else float("nan")
+
+
 def retune(audio: np.ndarray, sr: int, target: PitchTarget, instrument: Optional[str] = None,
-           method: str = "psola") -> Tuple[np.ndarray, Dict[str, Dict[str, float]]]:
-    """Chỉnh cao độ của ``audio`` theo ``target``. Trả (audio mới, báo cáo độ khớp trước/sau)."""
+           method: str = "auto") -> Tuple[np.ndarray, Dict[str, Dict[str, float]]]:
+    """Chỉnh cao độ của ``audio`` theo ``target``. Trả (audio mới, báo cáo độ khớp trước/sau + cách đã dùng)."""
     if method not in METHODS:
         raise ValueError(f"method phải là một trong {METHODS}")
+    if method == "auto":
+        method = AUTO_METHOD.get(instrument or "", "psola")
     x = np.asarray(audio, dtype=np.float64)
     if x.ndim != 1:
         raise ValueError("Cần audio mono (mảng 1 chiều)")
@@ -86,8 +108,12 @@ def retune(audio: np.ndarray, sr: int, target: PitchTarget, instrument: Optional
     t_hz = target.hz()
     lo, hi = min(lo, float(t_hz.min()) / 1.06), max(hi, float(t_hz.max()) * 1.06)
 
-    before = pitch_accuracy(*measure_pitch(x, sr, instrument), target)
-    y = (_psola if method == "psola" else _world)(x, sr, target, lo, hi)
+    t0, m0 = measure_pitch(x, sr, instrument)
+    before = {**pitch_accuracy(t0, m0, target), "note_cents": _note_error(t0, m0, target)}
+    if method == "transpose":
+        y = _transpose(x, sr, target, instrument)
+    else:
+        y = (_psola if method == "psola" else _world)(x, sr, target, lo, hi)
     y = np.pad(y, (0, max(0, len(x) - len(y))))[: len(x)]
     rms_in, rms_out = np.sqrt(np.mean(x ** 2)), np.sqrt(np.mean(y ** 2))
     if rms_out > 1e-9:
@@ -97,5 +123,5 @@ def retune(audio: np.ndarray, sr: int, target: PitchTarget, instrument: Optional
         y = y * (0.99 / peak)
     lo_m, hi_m = _range(instrument)
     times, midi = measure_pitch(y, sr, instrument if lo_m <= t_hz.min() and t_hz.max() <= hi_m else None)
-    after = pitch_accuracy(times, midi, target)
-    return y.astype(np.float32), {"before": before, "after": after}
+    after = {**pitch_accuracy(times, midi, target), "note_cents": _note_error(times, midi, target)}
+    return y.astype(np.float32), {"before": before, "after": after, "method": method}

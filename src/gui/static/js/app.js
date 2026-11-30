@@ -416,11 +416,11 @@
     requestAnimationFrame(() => { drawRuler(); $$(".lane").forEach(drawLane); });
   }
 
-  const LANE_NAMES = { lora: "LoRA đã tinh chỉnh", base: "Mô hình gốc", real: "Clip thật trong tập huấn luyện" };
+  const LANE_NAMES = { lora: "LoRA đã tinh chỉnh", retuned: "LoRA + chỉnh cao độ sau khi sinh", base: "Mô hình gốc", real: "Clip thật trong tập huấn luyện" };
   function buildLane(v, take) {
     const lane = $("#laneTpl").content.firstElementChild.cloneNode(true);
     lane.dataset.key = v.key;
-    const withF0 = v.key === "lora" && take.f0_target;
+    const withF0 = (v.key === "lora" || v.key === "retuned") && take.f0_target;
     $(".lane-name", lane).textContent = LANE_NAMES[v.key] + (withF0 ? " có điều kiện cao độ" : "");
     const a = v.analysis, facts = [];
     if (v.elapsed != null) facts.push(`Sinh trong <b>${num(v.elapsed, 1)} s</b>, RTF ${num(v.rtf, 2)}`);
@@ -530,7 +530,7 @@
     ctx.drawImage(lane._img, 0, specTop, w, specH);
     const freqs = a.mel.freqs;
     if ($("#overlay").checked) {
-      const dur = a.duration, target = v.key === "lora" ? lane._take.f0_target : null;
+      const dur = a.duration, target = (v.key === "lora" || v.key === "retuned") ? lane._take.f0_target : null;
       ctx.lineJoin = "round"; ctx.lineCap = "round";
       if (target) {
         ctx.setLineDash([6, 4]); ctx.lineWidth = 2; ctx.strokeStyle = css("--son"); ctx.beginPath();

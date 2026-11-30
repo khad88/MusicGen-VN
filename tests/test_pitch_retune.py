@@ -76,6 +76,22 @@ class RetuneTest(unittest.TestCase):
     def test_world_melody(self):
         self.check("world", "melody:C4/1,D4/1,F4/1")
 
+    def test_transpose_moves_median_to_target(self):
+        x = tone()
+        target = build_target("hold:C4", len(x) / SR)
+        y, report = retune(x, SR, target, method="transpose")
+        self.assertEqual(report["method"], "transpose")
+        self.assertEqual(y.shape, x.shape)
+        self.assertLess(report["after"]["note_cents"], 30, report)          # G#4 -> C4 (−8 bán cung)
+        self.assertGreater(report["before"]["note_cents"], 700, report)
+
+    def test_auto_picks_method_by_instrument(self):
+        x = tone()
+        target = build_target("hold:C5", len(x) / SR)
+        self.assertEqual(retune(x, SR, target, instrument="dan_bau")[1]["method"], "psola")
+        self.assertEqual(retune(x, SR, target, instrument="sao_truc")[1]["method"], "transpose")
+        self.assertEqual(retune(x, SR, target, instrument="dan_tranh")[1]["method"], "transpose")
+
     def test_bad_method(self):
         with self.assertRaises(ValueError):
             retune(tone(), SR, build_target("hold:C4", 2.0), method="autotune")
