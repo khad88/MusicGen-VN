@@ -9,15 +9,14 @@ generate short audio clips of Vietnamese traditional instruments (đàn bầu, �
 text descriptions. Two people split the work roughly as "Bạn A" = model/training, "Bạn B" = data/signal
 processing & UI.
 
-Code is split across two places:
-- `src/` — the dataset pipeline only: downloading YouTube audio, segmenting, extracting pitch/caption
-  features, human review via a Streamlit app, train/val/test splitting, exporting a Hugging Face
-  AudioFolder dataset. LoRA training/inference code was removed from `src/`
-  (`chore: remove train_lora, inference_lora, and test_lora_training`).
-- `notebooks/LoRA_MusicGen_VN.ipynb` — everything model-related: loading the exported HF dataset,
-  attaching a PEFT LoRA adapter to `facebook/musicgen-small`, the training loop, checkpointing, test-set
-  evaluation, and an inference pipeline with CFG. This is the current source of truth for all
-  model/training code — there is no equivalent `.py` script for it.
+Code layout:
+- `src/` — the dataset pipeline (downloading YouTube audio, segmenting, pitch/caption features, review via a
+  Streamlit app, splitting, exporting/uploading a Hugging Face AudioFolder dataset), plus the Web Studio (`src/gui/`).
+  No training code lives in `src/` (`chore: remove train_lora, inference_lora, and test_lora_training`).
+- `notebooks/` — everything model-related, one notebook per Kaggle run (no `.py` equivalent). The current model is
+  `run6_lora_timbre_v5.ipynb`; `run1_*`…`run5_*` and `eval_run4_top1_fad.ipynb` are records of earlier runs, left as
+  they ran. `LoRA_MusicGen_VN.ipynb` is the original run1-era notebook (stale; don't treat it as current).
+- `src/pitch_retune/` — post-generation pitch step (signal processing, separate from the model), see below.
 
 `src/gui/` is the "Web Studio" (FastAPI + vanilla JS, not Gradio as the planning docs say). It runs the
 **real** checkpoint. `src/gui/model_engine.py` prefers `checkpoints/run6/musicgen_vn_lora_best.pt` (timbre-only LoRA:
@@ -50,10 +49,11 @@ the method used, and a note saying the pitch comes from signal processing.
 ### Planning docs vs. reality — read this before trusting any spec number
 
 The full, maintained comparison (proposal by proposal, with measured numbers and where the evidence lives) is
-`PROPOSAL_VS_IMPLEMENTATION.md` at the repo root — update it whenever an experiment changes a conclusion. Never
-edit `docs/` or `thesis/` to reconcile them; the user maintains those.
+`PROPOSAL_VS_IMPLEMENTATION.md` at the repo root — update it whenever an experiment changes a conclusion. It is
+**local only** (gitignored at the user's request, like `reports/`); don't commit it. Never edit `docs/` or `thesis/`
+to reconcile them; the user maintains those.
 
-`docs/`, `GEMINI.md`, and `markdown.md` (the roadmap, see below) are a **template/guideline handed down
+`docs/` and `GEMINI.md` (and the deleted roadmap `markdown.md`: 8 weeks, 13/10–10/12/2026) are a **template/guideline handed down
 by the thesis advisor**: they define the required structure and the *target* spec for the project, not a
 record of this codebase's actual behavior or measured results. Numbers like 24kHz, FAD scores, MOS, RTF,
 specific LR/epoch counts etc. are planning targets, not something to cite as current fact. When writing
@@ -62,50 +62,29 @@ or updating `docs/`/`thesis/`, follow the prescribed structure/format but pull a
 
 Known, verified divergences between the plan and the real code (check before assuming either is right):
 
-- **Dataset source.** The roadmap/`markdown.md` says to use the pre-existing `NTQAI/Vietnamese-Traditional-Music`
-  HF dataset. The repo does not use it anywhere — instead it builds a dataset from scratch via YouTube
-  downloads + manual review, uploaded to a separate HF dataset repo
-  (`vn-traditional-instruments/vietnamese-traditional-instruments`, see `notebooks/LoRA_MusicGen_VN.ipynb` cell loading
-  `HF_DATASET_ID`). This looks like a deliberate pivot, not an oversight — but thesis/docs text describing
-  "the dataset" must describe this self-built one, not NTQAI.
-- **HF dataset moved and was re-exported (2026-11-25).** It now lives in the org repo
-  `vn-traditional-instruments/vietnamese-traditional-instruments` (the old `sangot2004/...` id redirects).
-  The 2026-11-25 upload has per-instrument splits, features v3 and `captions_en`. run1/run2 were trained on
-  the 2026-11-07 version — pin `revision="17b716dd8d88589ec30246e869cd00af19a2fae2"` to reproduce them.
-  Notebooks `run1_*`/`run2_*` are left untouched as records of those runs.
-- **Sample rate: 32kHz, not 24kHz.** The planning docs say 24kHz throughout (the preprocessing modules'
-  Python defaults used to be 24000 too; they are now 32000). The CLI entry point (`build_dataset_youtube.py`)
-  always invokes the pipeline with `--target-sr 32000`, `export_hf_dataset.py` hard-rejects anything that
-  isn't exactly 32000 Hz / mono / 128000 frames, and the training notebook confirms `facebook/musicgen-small`'s
-  EnCodec natively runs at 32kHz/50 frames-per-second — so 32kHz is the *correct* value here, and the 24kHz
-  figure in the planning docs is simply wrong for this model. Fix the docs, not the code, if asked to
-  reconcile this.
-- **LoRA `target_modules` is broader than the written spec.** The plan specifies LoRA on `q_proj`/`v_proj`
-  for self-attention and `k_proj`/`v_proj` for cross-attention only. The notebook's actual `LoraConfig`
-  uses `target_modules=["q_proj", "v_proj", "k_proj"]`, which (since PEFT matches by submodule name)
-  applies to q/k/v on *both* self-attention and cross-attention — i.e. self-attention also gets `k_proj`
-  and cross-attention also gets `q_proj`, which the written proposal didn't call for. Needs a decision:
-  tighten the config to match the proposal, or update the proposal text to match what was actually run.
-- **Training hyperparameters differ from the plan, with reasoning recorded inline.** Plan says
-  LR=1e-4, 30-50 epochs. Notebook actually uses `LEARNING_RATE=2e-4` (comment: LR probing showed decoder
-  dropout, not LR, was the real problem) and `EPOCHS=20`. Checkpointing is actually *stricter* than
-  planned: it only saves `musicgen_vn_lora.pt` when validation loss beats the **un-fine-tuned baseline**,
-  not just the previous epoch. When reporting results, use these real numbers, not the plan's.
-- **Week 5 proposal items (CFG vs. F0-in-T5) are at different stages.** CFG (`guidance_scale=3.5`) is
-  already wired into `generate_musicgen_vn()` — effectively done ahead of schedule. Embedding F0 (Hz) into
-  the T5 text encoder (Proposal 3's core idea) is explicitly **not done**: the notebook's caption mode
-  (`PROMPT_MODE="instrument"`) intentionally avoids putting F0/Vietnamese text into prompts because
-  musicgen's T5 tokenizer mangles Vietnamese diacritics and raw Hz numbers add noise. If this is picked
-  back up, it likely needs a non-text conditioning path (e.g. FiLM/embedding) rather than literal T5 text
-  injection.
-
-### Roadmap (`markdown.md`)
-
-`markdown.md` holds the 8-week plan (13/10–10/12/2026) this project is tracked against, split into 4
-two-week "chặng" phases: Chặng 1 (data pipeline), Chặng 2 (LoRA baseline training), Chặng 3 (F0/CFG
-integration + Gradio Web Studio), Chặng 4 (evaluation + thesis writeup). Treat it as the current plan of
-record for "what week are we on / what's left", but cross-check any spec number in it against the
-divergences listed above before relying on it.
+- **Dataset source.** The plan says `NTQAI/Vietnamese-Traditional-Music`; the repo builds its own dataset from
+  YouTube solo recordings + review, on HF at `vn-traditional-instruments/vietnamese-traditional-instruments`.
+  Revisions: `17b716d` (07/11, run1/run2), `66201ba` (25/11, run3), `4e97fc5` (28/11, run4/run5, Kaggle Dataset v4),
+  **`781a489` (29/11, v5, run6: 2,255 clips, 32 sources, 9 channels; Kaggle Dataset `vn-traditional-instruments-v5`)**.
+  Notebooks pin the revision; re-uploads use `--replace` because sources move between splits.
+- **Sample rate: 32 kHz, not 24 kHz.** EnCodec of `musicgen-small` runs at 32 kHz / 50 fps; `export_hf_dataset.py`
+  hard-rejects anything but 32000 Hz mono 128000 frames. Fix the docs, not the code.
+- **LoRA placement / rank.** The proposal says q/v self-attn + k/v cross-attn, r=16. run1/run2 hit q/k/v on both;
+  run3/run4 matched the proposal (r=4, chosen by val loss — every rank/LR was within 0.004). run5/run6 select by
+  Top-1/FAD on generated audio instead of loss and picked a broader layout: q/v/**out** self-attn + k/v/**out**
+  cross-attn + **fc1/fc2**, r=16, α=32, LR 3e-4, early-stopped at epoch 2 (it overfits fast: val loss rises from epoch 2).
+- **Evaluation.** Val/test loss does not track how the audio sounds; use generated-audio metrics. Top-1 = logistic
+  regression on CLAP (`laion/clap-htsat-unfused`) embeddings — train it on **train+val** real clips (train-only had a
+  0.56 ceiling on unseen đàn bầu players), and check robustness with a classifier trained only on players the LoRA never
+  saw. FAD with CLAP and VGGish, against real val+test clips, with a real-vs-real reference. FAD/Top-1 numbers in
+  the docs (4.65, 88.4%) were never measured and are not comparable.
+- **Proposal 3 (Hz in caption + CFG).** CFG γ=3.5 with condition dropout 0.1: done. Hz in captions: done in run3/run4,
+  no measurable effect. T5 was **kept frozen** (the proposal says to fine-tune it) — not tested; say so when reporting.
+- **Proposal 4 (F0 contour, FiLM + cross-attn pitch tokens).** Implemented in run2–run4 and refuted: F0 gain ≈ 0,
+  RPA 0.03–0.05 (the decoder predicts pitch from previous audio tokens under teacher forcing). History corruption and
+  pitch-shift augmentation didn't change that. Technique tokens (`[uon_can]`…) not done (no labels; T5 frozen).
+  Pitch control now = the separate `pitch_retune` step (hybrid, signal processing).
+- **Sampling.** Proposal's T=0.85 + top-p 0.92 makes LoRA fade to silence; use MusicGen defaults (T=1.0, top-k 250).
 
 ## Commands
 
@@ -146,6 +125,12 @@ divergences listed above before relying on it.
 .venv/bin/hf auth login
 .venv/bin/python src/upload_hf_dataset.py --input "<export_dir>" --repo-id vn-traditional-instruments/vietnamese-traditional-instruments
 
+# Web Studio (http://localhost:7860), runs checkpoints/run6 by default
+.venv/bin/python src/gui/run.py
+
+# Post-generation pitch step on a WAV (method auto: dan bau -> psola, dan tranh/sao truc -> transpose)
+.venv/bin/python src/retune_audio.py --input outputs/studio/x.wav --instrument dan_bau --target "glide:Hò4>Xê4"
+
 # Docsify docs preview (serves docs/, auto-increments port from 3004)
 python3 docs/serve.py 3004
 
@@ -166,8 +151,8 @@ require a JS runtime (Deno/Node/Bun) on PATH; FFmpeg comes bundled via `imageio-
 - `thesis/` — the actual graduation thesis manuscript (`khung-do-an.md`, `thesis-outline.md`,
   `roadmap.md`), compiled independently to `Khung_do_an.docx` via `thesis/create_thesis_docx.py`. Never
   add thesis content to Docsify's `_sidebar.md`.
-- `src/`, `tests/`, `notebooks/` — the actual code: dataset pipeline (`src/`) and LoRA
-  training/inference (`notebooks/LoRA_MusicGen_VN.ipynb`).
+- `src/`, `tests/`, `notebooks/` — the actual code: dataset pipeline, Studio and pitch step (`src/`), training and
+  evaluation (`notebooks/run*_*.ipynb`, run on Kaggle).
 
 ### Dataset pipeline (the real code path)
 
@@ -208,8 +193,10 @@ A 4 s clip usually holds many notes, so the single median `f0_hz` doesn't descri
 - `preprocess/captions.py` builds `captions_en` at export: English only, no Hz numbers, always names the
   instrument, first entry is the legacy caption; register/pace/brightness/dynamics are tertiles *within
   each instrument*, cut points taken from the train split.
-- `dataset_splits.propose()` balances 80/10/10 **per instrument** (run2's val/test ended up sáo-trúc-only
-  because it balanced globally); `coverage_warnings()` flags instruments lacking val/test sources.
+- `dataset_splits.propose()` balances 80/10/10 **per instrument**, groups sources by YouTube **channel** when an
+  instrument has enough channels (val/test = unseen players; sáo trúc has one channel, so it falls back to sources and
+  `channel_warnings()` says so), and balances on **exported** clip counts (`eval_clips` = non-overlapping windows,
+  since val/test drop overlapping windows at export); ≤ 12 units are solved exhaustively.
 - `upload_hf_dataset.py` requires all legacy fields and accepts only fields in
   `export_hf_dataset.OPTIONAL_EXPORT_FIELDS` beyond them; add new export fields there.
 - `metadata.csv` skips list-valued fields; the contour lives only in `metadata.json` / `metadata.jsonl`.
@@ -235,28 +222,22 @@ Run tests with `PYTHONUTF8=1` on Windows (several tests read files without an ex
   `[A-Za-z0-9_-]+`, `relative_path` must resolve inside its source directory). Preserve these checks when
   modifying the review/export code paths.
 
-### LoRA training notebook (`notebooks/LoRA_MusicGen_VN.ipynb`)
+### Training notebooks (`notebooks/run*_*.ipynb`, Kaggle)
 
-Designed to run on Kaggle (reads `HF_TOKEN` from Kaggle Secrets; writes to `/kaggle/working/...`), not
-locally. Flow, in order: download the exported HF dataset (`vn-traditional-instruments/vietnamese-traditional-instruments`)
-→ load `train`/`validation`/`test` splits from each split's `metadata.jsonl`, checking for id leakage
-across splits → load `facebook/musicgen-small`, freeze all base weights → attach `peft` `LoraConfig`
-(`r=16`, `alpha=32`, `lora_dropout=0.05`) to `model.decoder` → encode each batch's audio through the
-frozen EnCodec audio encoder into RVQ codes and apply MusicGen's *delay pattern* to build labels
-(`make_delayed_labels` — this step is easy to get wrong: feeding raw, undelayed codes as labels trains a
-different task than what `model.generate()` actually does at inference, and produces garbled audio) →
-train with AdamW + cosine LR schedule, gradient accumulation, condition dropout (so CFG works correctly
-at inference) → save `musicgen_vn_lora.pt` (LoRA-only state dict) whenever validation loss beats the
-un-fine-tuned baseline → evaluate on the held-out test split per-instrument → run inference
-(`generate_musicgen_vn`, CFG `guidance_scale=3.5`) comparing LoRA vs. base vs. a real reference clip.
-
-Training captions are fixed, hand-written per-instrument English strings (`INSTRUMENT_CAPTIONS`), not the
-per-clip bilingual captions produced by the `src/` pipeline (`prompt_en`/`prompt_vi` in `metadata.json`) —
-those are deliberately not used for training, only for human review during data curation.
+Run on Kaggle T4 with Internet on; data comes from an attached private Kaggle Dataset (HF fallback pinned to a
+revision; HF rate-limits Kaggle's shared IP). They are pushed with the Kaggle CLI (`kernel-metadata.json` in a scratch
+folder: `dataset_sources`, `enable_gpu`, `machine_shape: NvidiaTeslaT4`) and outputs fetched with
+`kaggle kernels output … --file-pattern`. Outputs land in `outputs/kaggle_runN/` and `checkpoints/runN/` locally (not
+committed). Shared design since run3: EnCodec codes cached once (~1 min/epoch), labels built with MusicGen's
+`build_delay_pattern_mask` (`make_delayed_labels` — raw undelayed codes train the wrong task), decoder dropout off,
+condition dropout 0.1, per-instrument balanced sampling, captions from `hier_caption()`/`captions_en` (English;
+run5+ without Hz). Each checkpoint `.pt` (LoRA [+ F0] tensors only) has a sibling `.json` with the full config that
+the Studio engine rebuilds from. Commit a notebook only once its Kaggle run has completed.
 
 ### Tests
 
 Each `tests/test_*.py` corresponds to one `src/*.py` module/workflow (e.g. `test_dataset_splits.py` ↔
 `dataset_splits.py`, `test_hf_export.py` ↔ `export_hf_dataset.py`) and builds its own temp directory tree
-of fake `metadata.json`/`review.csv` fixtures rather than touching `data/`. There are no automated tests
-for the LoRA notebook — it's validated by eyeballing loss curves/generated audio, run on Kaggle.
+of fake `metadata.json`/`review.csv` fixtures rather than touching `data/`; `test_pitch_retune.py` uses synthetic
+tones. Two errors are environmental on this Windows machine (no `streamlit` in the venv; symlink privilege) — not
+regressions. There are no automated tests for the notebooks; they are checked by their own metrics on Kaggle.
