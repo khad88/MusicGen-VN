@@ -54,7 +54,7 @@ Tập đánh giá vẫn nhỏ (15–83 clip mỗi nhạc cụ mỗi tập), nên
 | Gắn q/v ở self-attention + k/v ở cross-attention | run1/run2 gắn q/k/v ở **cả hai** (4,7 triệu tham số). run3 làm đúng proposal qua regex `target_modules` | Đúng như proposal (từ run3) |
 | r = 16 là tối ưu (bảng FAD/Acc) | Quét r ∈ {4, 8, 16, 32} × 2 cách gắn × LR {5e-5, 1e-4, 2e-4}: mọi cấu hình chênh ≤ 0,004 val loss, tức trong mức nhiễu. Chọn **r = 4, α = 8** (786 nghìn tham số) vì nhỏ nhất | Bác bỏ bằng số đo |
 | "Đóng băng 98,4%", 4.718.592 tham số = 1,57% của 300,2 triệu | 4.718.592 là cấu hình q/k/v cả hai; bằng 1,11% decoder (426 triệu) hoặc 0,80% toàn model (589 triệu). Đoạn code ở mục 5.3 khung đồ án (4 module) chỉ cho 3.145.728 | Proposal tự mâu thuẫn |
-| LR 5e-4, 20 epoch, warmup 200 bước, RTX 3090, 4,5 giờ | LR 1e-4, cosine 6 epoch (early stopping), warmup 10%, Kaggle T4, khoảng 1 phút/epoch nhờ cache EnCodec | Điều chỉnh |
+| LR 5e-4, 20 epoch, warmup 200 bước, RTX 3090, 4,5 giờ | LR 1e-4, cosine 6 epoch (early stopping), warmup 10%, Kaggle T4, 76–77 s/epoch nhờ cache EnCodec (cache 7.740 mục mất 294 s) | Điều chỉnh |
 | Dropout decoder 0,1 khi train | Tắt: đo được dropout làm hỏng mô hình (val 3,95 → 6,73) | Điều chỉnh |
 | — | Condition dropout 0,1 (cần cho CFG); chọn checkpoint theo **trung bình val loss từng nhạc cụ** | Thêm |
 
@@ -63,7 +63,7 @@ Tập đánh giá vẫn nhỏ (15–83 clip mỗi nhạc cụ mỗi tập), nên
 | Proposal | Thực tế | Trạng thái |
 |---|---|---|
 | Ghi tên nốt + Hz vào câu cho T5 ("note C4 at 261.6 Hz") | Đã làm trong run3. Test loss có Hz và không Hz chênh < 0,001. Cao độ sinh ra không bám Hz trong câu (RPA ≈ 0,03–0,05). T5 đóng băng không hiểu con số | Bác bỏ bằng số đo |
-| CFG γ = 3,5 | Có dùng. Quét γ ∈ {1; 2; 3,5; 5} trên 3 clip/nhạc cụ: khác biệt nằm trong mức nhiễu | Đúng như proposal |
+| CFG γ = 3,5 | Có dùng. Quét γ ∈ {1; 2; 3,5; 5} trên 3 clip/nhạc cụ: |cent| giảm 1155 → 833 nhưng RPA/tương quan không theo xu hướng; chưa đủ clip để kết luận | Đúng như proposal |
 | Lấy mẫu T = 0,85, top-p 0,92 (Phụ lục A) | **Sai với LoRA**: làm âm thanh tắt dần −16,3 dB, 13% khung im lặng. Dùng mặc định MusicGen: T = 1,0, top-k 250, không top-p (+0,2 dB, 0%) | Bác bỏ bằng số đo |
 
 ## Đề xuất 4: quỹ đạo F0
@@ -97,8 +97,10 @@ Kết luận sau run3 + run4: với MusicGen-small + LoRA nhỏ trên dữ liệ
 ## Kết quả đo thật (để trích trong báo cáo)
 
 **run4** (Kaggle, 28/11/2026; dataset `4e97fc5`, đàn bầu/đàn tranh có val/test **khác người chơi** với train;
-checkpoint và `metrics.json` ở `outputs/kaggle_run4/`, không commit). Cấu hình chọn: LoRA proposal r = 4, LR 1e-4,
-FiLM + cross-attention + dịch cao độ, 6 epoch (val tốt nhất ở epoch 6: 3,467 so với gốc 3,491):
+checkpoint và `metrics.json` ở `outputs/kaggle_run4/`, không commit; notebook `notebooks/run4_lora_f0_pitchshift.ipynb`
+đã lưu kèm output của lần chạy này, nên mọi số bên dưới tra được trong log). Cấu hình chọn: LoRA proposal r = 4, LR 1e-4,
+FiLM + cross-attention + dịch cao độ, 6 epoch (val tốt nhất ở epoch 6: 3,467 so với gốc 3,491; ngay sau khởi tạo
+val 3,636, tức +0,145 do 25 token cao độ; xuống dưới gốc từ epoch 3; bỏ F0 hoặc Hz chỉ đổi val ≤ 0,0014 ở mọi epoch):
 
 | Test loss | Mô hình gốc | LoRA | LoRA + Hz | LoRA + F0 | LoRA + Hz + F0 |
 |---|---|---|---|---|---|
@@ -112,13 +114,20 @@ FiLM + cross-attention + dịch cao độ, 6 epoch (val tốt nhất ở epoch 6
 - **Dò F0** (4 epoch mỗi phương án, val tốt nhất / lợi từ F0): FiLM 3,4750 / +0,0004; FiLM + dịch cao độ 3,4676 / +0,0006;
   FiLM + cross 3,4761 / −0,0002; FiLM + cross + dịch cao độ 3,4671 / +0,0007.
 - **Cao độ** (6 clip/nhạc cụ): RPA 0,03–0,05, tương quan quỹ đạo −0,1 đến 0,24 ở mọi cấu hình, kể cả mô hình gốc: nhiễu.
+  |cent| theo nốt: LoRA 788–884 (không F0, không Hz: 788 — thấp nhất; có F0: 825), mô hình gốc 1003. Phần giảm đến từ
+  âm vực đúng nhạc cụ hơn, không phải từ bám F0.
 - **Tắt dần**: −0,8 đến −2,0 dB trung bình với LoRA (clip thật +1,1 dB); không còn lỗi im lặng như khi dùng top-p.
-- **Quét CFG** γ ∈ {1; 2; 3,5; 5}: không có xu hướng rõ (3 clip/nhạc cụ).
-- **Text điều khiển âm vực** (low → high, bán cung): LoRA đàn bầu +7,4, đàn tranh +8,7 (mô hình gốc −2,6), sáo trúc +1,9.
-  **Tốc độ** (slow → fast): LoRA ngược hướng ở cả 3 nhạc cụ (−1,0; −2,3; −4,2 nốt/s): không điều khiển được.
+- **Quét CFG** γ ∈ {1; 2; 3,5; 5} (3 clip/nhạc cụ, sinh theo F0 thật): |cent| 1155 / 1061 / 941 / 833, RPA 0,04 / 0,06 /
+  0,01 / 0,06, tương quan 0,11 / 0,19 / 0,19 / −0,05: chưa có xu hướng đáng tin.
+- **Text điều khiển** (3 seed, không F0; chênh dương = đúng hướng). Âm vực low → high (bán cung), gốc / LoRA: đàn bầu
+  +8,85 / +7,37; đàn tranh −2,60 / +8,70; sáo trúc +5,47 / +1,90. Tốc độ slow → fast (onset/s), gốc / LoRA: đàn bầu
+  +1,25 / −1,00; đàn tranh +1,92 / −2,25; sáo trúc −1,00 / −4,17. **Kết luận:** mô hình gốc đã điều khiển được âm vực
+  (đàn bầu, sáo trúc) và tốc độ (đàn bầu, đàn tranh); LoRA chỉ cải thiện âm vực đàn tranh và làm mất điều khiển tốc độ
+  ở cả 3 nhạc cụ. Giả thuyết: cụm register/pace chỉ có trong `captions_en` (P = 0,2 khi train) và nhãn pace là ước lượng.
 
 **Đánh giá run4: Top-1 nhạc cụ + FAD** (Kaggle `musicgen-vn-eval-run4`, 28/11/2026; `notebooks/eval_run4_top1_fad.ipynb`,
-kết quả ở `outputs/kaggle_eval_run4/`). 96 clip sinh/nhạc cụ/cấu hình, cùng câu mô tả (không Hz) và seed.
+kết quả ở `outputs/kaggle_eval_run4/`; notebook đã lưu kèm output). 96 clip sinh/nhạc cụ/cấu hình, cùng câu mô tả (không Hz)
+và seed. Sinh theo lô 16 clip: 50–56 s cho 96 clip, tức 0,52–0,58 s/clip trên T4 (RTF ≈ 0,14 theo thông lượng; mỗi lô ≈ 9 s).
 Bộ phân loại: hồi quy logistic trên embedding CLAP (`laion/clap-htsat-unfused`), train trên clip thật của train, C = 30 chọn trên val.
 
 | Top-1 nhạc cụ | Đàn bầu | Đàn tranh | Sáo trúc | Cân bằng |
