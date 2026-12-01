@@ -63,7 +63,7 @@ Tập đánh giá vẫn nhỏ (15–83 clip mỗi nhạc cụ mỗi tập), nên
 | Proposal | Thực tế | Trạng thái |
 |---|---|---|
 | Ghi tên nốt + Hz vào câu cho T5 ("note C4 at 261.6 Hz") | Đã làm trong run3. Test loss có Hz và không Hz chênh < 0,001. Cao độ sinh ra không bám Hz trong câu (RPA ≈ 0,03–0,05). T5 đóng băng không hiểu con số | Bác bỏ bằng số đo |
-| CFG γ = 3,5 | Có dùng. Quét γ ∈ {1; 2; 3,5; 5} trên 3 clip/nhạc cụ: |cent| giảm 1155 → 833 nhưng RPA/tương quan không theo xu hướng; chưa đủ clip để kết luận | Đúng như proposal |
+| CFG γ = 3,5 | Có dùng. Dò γ ∈ {2; 3; 3,5; 4; 5} (+ nhiệt độ, top-k) trên 64 clip/nhạc cụ, chọn trên val, kiểm trên test: không cấu hình nào hơn mặc định (xem "Trần cao độ và dò cấu hình sinh") | Đúng như proposal |
 | Lấy mẫu T = 0,85, top-p 0,92 (Phụ lục A) | **Sai với LoRA**: làm âm thanh tắt dần −16,3 dB, 13% khung im lặng. Dùng mặc định MusicGen: T = 1,0, top-k 250, không top-p (+0,2 dB, 0%) | Bác bỏ bằng số đo |
 
 ## Đề xuất 4: quỹ đạo F0
@@ -156,6 +156,48 @@ Bộ phân loại: hồi quy logistic trên embedding CLAP (`laion/clap-htsat-un
 - F0 không thay đổi kết luận (khớp với "lợi từ F0 ≈ 0").
 - Số không so được với proposal (FAD 4,65, Top-1 88,4%): khác embedding, tập tham chiếu và bộ phân loại; proposal không ghi cách đo.
   FAD tính với 40–145 clip tham chiếu nên bị lệch; chỉ so giữa các cấu hình.
+
+**Trần cao độ và dò cấu hình sinh cho run4** (Kaggle, 01/12/2026; `notebooks/sweep_pitch_fad_run4.ipynb`, đã lưu output;
+không train). Checkpoint run4, dataset `4e97fc5`. Cấu hình mặc định cho lại **đúng** FAD/Top-1 của "Đánh giá run4" ở trên
+(CLAP 0,511 / 0,441 / 0,467; VGGish 2,70 / 3,66 / 2,76; Top-1 0,19 / 0,89 / 0,98): số đo tái lập được.
+
+Bước 0, RPA trên 104 clip test (40 / 40 / 24), [khoảng tin cậy 95% bootstrap]:
+
+| Cấu hình | RPA | RCA | Ý nghĩa |
+|---|---|---|---|
+| âm tổng hợp theo F0 | 0,986 | 0,986 | phép đo đúng |
+| clip thật đo lại | 0,981 | 0,983 | pYIN ổn định |
+| clip thật qua EnCodec | **0,947** [0,933–0,959] | 0,956 | **trần** của mô hình sinh mã EnCodec |
+| clip thật chấm theo F0 clip khác | **0,085** [0,064–0,110] | 0,176 | **mức ngẫu nhiên** |
+| mô hình gốc | 0,036 [0,023–0,051] | 0,087 | |
+| LoRA + F0 đúng | 0,036 [0,025–0,048] | 0,075 | |
+| LoRA, chấm theo F0 clip khác | 0,034 [0,024–0,047] | 0,085 | |
+
+- Thước đo đáng tin (trần 0,95, cách xa mức ngẫu nhiên). Thất bại cao độ nằm ở mô hình.
+- **Mô hình không dùng F0**: RPA với F0 đúng − F0 clip khác = +0,002 [−0,014; +0,015]; LoRA + F0 − mô hình gốc = −0,000
+  [−0,018; +0,015]. Cả hai mô hình còn dưới mức ngẫu nhiên (âm vực sinh ra lệch khỏi người chơi test).
+- |cent| theo nốt: LoRA + F0 đúng 748, chấm theo F0 clip khác 839, mô hình gốc 970. F0 có thể kéo âm vực chung lại một chút
+  (chưa kiểm định theo cặp), nhưng không giúp bám từng nốt. Muốn có cao độ phải đổi phương pháp (musicgen-melody, chỉnh cao độ
+  sau khi sinh), không phải train thêm bộ điều kiện F0 hiện tại.
+- Lưu ý mốc 28,4 cent của proposal: với cách đo này, riêng clip thật qua EnCodec đã lệch trung bình 44 cent (đàn tranh 103).
+
+Dò cấu hình sinh cho LoRA (không F0), 64 clip/nhạc cụ, tham chiếu = clip thật val. Điểm = trung bình tỉ số FAD (CLAP, VGGish ×
+3 nhạc cụ) so với mặc định; loại cấu hình tăng khung im lặng > 2 điểm %. Quy tắc định trước khi chạy.
+
+| Cấu hình | Điểm | Ghi chú |
+|---|---|---|
+| mặc định γ 3,5, T 1,0, top-k 250 | 1,000 | |
+| γ 2 / 3 / 4 / 5 | 1,029 / 1,029 / 1,041 / 1,069 | |
+| T 0,8 / 0,9 / 1,1 | 1,184 (loại: 7,3% khung im lặng) / 1,024 / 0,994 | T thấp lại gây tắt dần |
+| top-k 50 / 100 / 500 | 1,115 / 1,048 / **0,965** (chọn) | |
+| T 1,1 + top-k 500 | 1,028 | |
+
+Kiểm trên test (96 clip/nhạc cụ, tham chiếu = clip thật test), chênh FAD top-k 500 − mặc định [khoảng 2,5–97,5% trên tập con 80%]:
+đàn bầu CLAP +0,000 [−0,014; +0,014], VGGish **+0,403** [+0,298; +0,490]; đàn tranh CLAP **+0,028** [+0,002; +0,047], VGGish
+−0,148 [−0,365; +0,099]; sáo trúc CLAP **+0,012** [+0,007; +0,019], VGGish **+0,409** [+0,298; +0,572].
+→ Lợi thế trên val (3,5%) không lặp lại trên test, còn tệ hơn ở 4/6 ô. **Giữ mặc định MusicGen.** Chênh lệch giữa các cấu hình trên
+val chỉ ±5%, trong mức dao động của tập val nhỏ. FAD không cải thiện được bằng cách sinh; phải đổi ở lúc train.
+FAD mặc định với tham chiếu chỉ test (mốc mới để so run sau): CLAP 0,618 / 0,412 / 0,430; VGGish 3,52 / 4,54 / 3,44.
 
 **run3** (Kaggle v4, 26/11/2026; checkpoint và `metrics.json` ở `outputs/kaggle_run3_v4/`, không commit):
 
