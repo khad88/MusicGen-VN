@@ -1,6 +1,6 @@
 # Proposal và thực tế: khác nhau ở đâu
 
-Cập nhật: 26/11/2026. File này ghi lại những chỗ code và kết quả đo **khác** với `docs/proposal-*.md`,
+Cập nhật: 03/12/2026. File này ghi lại những chỗ code và kết quả đo **khác** với `docs/proposal-*.md`,
 `thesis/khung-do-an.md`, `thesis/roadmap.md` và `markdown.md`. Các file đó là khung/mục tiêu do giáo viên hướng dẫn
 đưa ra, không phải số đo. Khi viết báo cáo, lấy số từ file này và từ `metrics.json` của từng lần chạy,
 không lấy từ proposal.
@@ -20,7 +20,7 @@ RTF 0,70 (2,8 s trên T4) · VRAM 7,8 GB · so sánh với Full Fine-tuning và 
 | Proposal | Thực tế | Trạng thái |
 |---|---|---|
 | Dữ liệu `NTQAI/Vietnamese-Traditional-Music` | Tự thu thập từ YouTube, nghe duyệt, đưa lên HF `vn-traditional-instruments/vietnamese-traditional-instruments` | Điều chỉnh |
-| 4.500 cặp | 1.808 clip, 28 nguồn, 9 kênh (revision `4e97fc5`, 28/11/2026, dùng cho run4). run3 dùng bản 1.287 clip / 19 nguồn (revision `66201ba`) | Điều chỉnh |
+| 4.500 cặp | **2.255 clip, 32 nguồn** (revision `781a489`, dùng cho run5a; phân bố ở mục run5a). run4 dùng 1.808 clip, 28 nguồn, 9 kênh (revision `4e97fc5`, 28/11/2026). run3 dùng bản 1.287 clip / 19 nguồn (revision `66201ba`) | Điều chỉnh |
 | 24 kHz | **32 kHz**: EnCodec của `musicgen-small` chạy ở 32 kHz; 24 kHz sai với model này | Điều chỉnh |
 | Cắt 4 s, gối 2 s, chuẩn hóa −16 LUFS, pYIN, spectral centroid | Như vậy | Đúng như proposal |
 | Phát hiện âm thanh bằng độ phẳng phổ, bỏ đoạn SNR < 25 dB | Lọc RMS + tỉ lệ khung có cao độ; thêm **tỉ lệ năng lượng hài âm** để loại nhạc đệm (`src/preprocess/solo_check.py`). SNR không đo được khi không có bản thu sạch | Điều chỉnh |
@@ -32,7 +32,7 @@ RTF 0,70 (2,8 s trên T4) · VRAM 7,8 GB · so sánh với Full Fine-tuning và 
 | — | val/test chỉ giữ các cửa sổ không chồng nhau | Thêm |
 | Người nghe duyệt toàn bộ | 11 nguồn mới (đàn bầu: `Ha3LTii7NWM`, `u8SYsMP3STo`, `nwlc6fAyShk`, `_tmolZo2STo`, `ly9_qTL1WJ4`, `MktJ-z7qBco`; đàn tranh: `pAAZl-Q7KXU`, `1Eie0897f24`, `ySHPO_3mXog`, `0-PY8ksNVWQ`, `z91igUGeLz8`) được **duyệt tự động** bằng tỉ lệ hài âm (đàn bầu ≥ 0,72, đàn tranh ≥ 0,65; ngưỡng lấy từ các nguồn người đã duyệt), theo đồng ý của nhóm; đánh dấu `review_method="auto_harmonic_filter"`. Hai video lẫn nhạc đệm (`9-4a6IHcTv0`, `dJBPWgQsgQA`) đã bị chuyển sang `data/excluded/` | Điều chỉnh |
 
-**Phân bố hiện tại** (bản 28/11/2026; clip / số nguồn, val/test đã bỏ cửa sổ chồng nhau):
+**Phân bố của bản run4** (`4e97fc5`, 28/11/2026; clip / số nguồn, val/test đã bỏ cửa sổ chồng nhau):
 
 | | train | validation | test | Kênh: train → val → test |
 |---|---|---|---|---|
@@ -124,6 +124,7 @@ val 3,636, tức +0,145 do 25 token cao độ; xuống dưới gốc từ epoch 
   +1,25 / −1,00; đàn tranh +1,92 / −2,25; sáo trúc −1,00 / −4,17. **Kết luận:** mô hình gốc đã điều khiển được âm vực
   (đàn bầu, sáo trúc) và tốc độ (đàn bầu, đàn tranh); LoRA chỉ cải thiện âm vực đàn tranh và làm mất điều khiển tốc độ
   ở cả 3 nhạc cụ. Giả thuyết: cụm register/pace chỉ có trong `captions_en` (P = 0,2 khi train) và nhãn pace là ước lượng.
+  **Lưu ý:** 3 seed là quá ít; run5a đo lại với 16 clip + khoảng tin cậy và phần "đảo chiều tốc độ" không lặp lại (xem mục run5a).
 
 **Đánh giá run4: Top-1 nhạc cụ + FAD** (Kaggle `musicgen-vn-eval-run4`, 28/11/2026; `notebooks/eval_run4_top1_fad.ipynb`,
 kết quả ở `outputs/kaggle_eval_run4/`; notebook đã lưu kèm output). 96 clip sinh/nhạc cụ/cấu hình, cùng câu mô tả (không Hz)
@@ -198,6 +199,77 @@ Kiểm trên test (96 clip/nhạc cụ, tham chiếu = clip thật test), chênh
 → Lợi thế trên val (3,5%) không lặp lại trên test, còn tệ hơn ở 4/6 ô. **Giữ mặc định MusicGen.** Chênh lệch giữa các cấu hình trên
 val chỉ ±5%, trong mức dao động của tập val nhỏ. FAD không cải thiện được bằng cách sinh; phải đổi ở lúc train.
 FAD mặc định với tham chiếu chỉ test (mốc mới để so run sau): CLAP 0,618 / 0,412 / 0,430; VGGish 3,52 / 4,54 / 3,44.
+
+**run5a** (Kaggle, 02/12/2026; `notebooks/run5_lora_f0_newdata.ipynb`, đã lưu output; checkpoint là output của notebook
+Kaggle, chưa tải về máy). Kiến trúc và siêu tham số **giống run4** (LoRA proposal r = 4, LR 1e-4, FiLM + cross-attention + dịch
+cao độ), khác ở dataset `781a489` (2.255 clip, 32 nguồn) và 12 epoch thay vì 6. Cache EnCodec 9.747 mục (244 s), 104 s/epoch,
+train 21 phút. Val tốt nhất 3,4436 ở epoch 12 (gốc 3,4693, −0,026; ngay sau khởi tạo 3,6375); val còn giảm ở epoch cuối.
+Lợi từ F0 trên val tăng dần nhưng vẫn ≤ +0,003 nat.
+
+| | train | validation | test |
+|---|---|---|---|
+| Đàn bầu | 835 / 7 | 96 / 3 | 75 / 2 |
+| Đàn tranh | 753 / 4 (không đổi) | 83 / 3 (không đổi) | 57 / 2 (không đổi) |
+| Sáo trúc | 285 / 7 | 36 / 2 | 35 / 2 |
+
+| Test loss | Mô hình gốc | LoRA | LoRA + Hz | LoRA + F0 | LoRA + Hz + F0 |
+|---|---|---|---|---|---|
+| Đàn bầu | 3,787 | 3,766 | 3,766 | 3,766 | 3,766 |
+| Đàn tranh | 3,475 | **3,481** | 3,481 | 3,481 | 3,481 |
+| Sáo trúc | 3,297 | 3,263 | 3,262 | 3,257 | 3,257 |
+| Trung bình | 3,520 | 3,503 | 3,503 | 3,501 | 3,501 |
+
+- Đàn bầu và sáo trúc có test mới nên không so số tuyệt đối với run4. **Đàn tranh** (train/val/test giữ nguyên) là chỗ duy nhất so
+  trực tiếp: test loss LoRA 3,481, **kém** mô hình gốc (3,475) và kém run4 (3,469). Nhưng FAD/Top-1 bên dưới không thấy đàn tranh
+  tệ đi, nên mức chênh loss 0,01 này không thể hiện ra âm thanh.
+- **Cao độ** (6 clip/nhạc cụ): RPA 0,02–0,07, tương quan quỹ đạo −0,3 đến 0,33 ở mọi cấu hình: nhiễu, như run4.
+- **Text điều khiển**, đo lại chặt hơn run4: 16 clip mỗi cặp câu, sinh theo lô, khoảng tin cậy 95% bootstrap (chênh dương = đúng
+  hướng; register: bán cung, pace: onset/s). Mô hình gốc: đàn bầu register **+7,83** [+1,92; +13,46], pace **+1,94** [+0,52; +3,13].
+  LoRA: đàn bầu register +2,77 [−0,44; +6,09], pace +0,08 [−1,47; +1,55] (mất điều khiển); đàn tranh pace **+1,45** [+0,33; +2,50]
+  (có điều khiển). Mọi ô còn lại có CI chứa 0. Kết luận của run4 "LoRA làm đảo chiều tốc độ ở cả 3 nhạc cụ" (3 seed) **không lặp lại**;
+  điều còn đứng được: LoRA làm mất phần điều khiển âm vực và tốc độ mà mô hình gốc có với đàn bầu.
+
+**Đánh giá run5a: Top-1 nhạc cụ + FAD** (Kaggle, 03/12/2026; `notebooks/eval_top1_fad.ipynb`, đã lưu output). Cùng cách đo với
+"Đánh giá run4" (câu mô tả, seed, 96 clip/nhạc cụ/cấu hình), dữ liệu đúng revision của checkpoint. Bộ phân loại train lại trên train
+mới: C = 0,1 (mép dưới của lưới thử), val bacc 0,812 (run4: 0,947).
+
+| Top-1 nhạc cụ | Đàn bầu | Đàn tranh | Sáo trúc | Cân bằng |
+|---|---|---|---|---|
+| Clip thật, val | 0,438 | 1,000 | 1,000 | 0,812 |
+| Clip thật, test (trần của bộ phân loại) | 0,320 | 1,000 | 1,000 | 0,773 |
+| Mô hình gốc | 0,021 | 0,552 | 0,927 | 0,500 |
+| LoRA | 0,604 | 0,875 | 1,000 | 0,826 |
+| LoRA + F0 | 0,594 | 0,885 | 1,000 | 0,826 |
+
+| FAD (± độ lệch trên tập con 80%) | Tham chiếu | Đàn bầu | Đàn tranh | Sáo trúc |
+|---|---|---|---|---|
+| CLAP: clip thật train (mốc) | val+test | 0,529 | 0,273 | 0,115 |
+| CLAP: mô hình gốc | val+test | 0,707 | 0,694 | 0,414 |
+| CLAP: LoRA | val+test | 0,455 | **0,424** ±0,010 | 0,301 |
+| CLAP: LoRA + F0 | val+test | 0,476 | 0,440 | 0,302 |
+| VGGish: clip thật train (mốc) | val+test | 5,28 | 3,12 | 0,69 |
+| VGGish: mô hình gốc | val+test | 4,79 | 4,61 | 5,50 |
+| VGGish: LoRA | val+test | 3,81 | **3,29** ±0,10 | 2,39 |
+| VGGish: LoRA + F0 | val+test | 3,43 | 3,15 | 2,50 |
+| CLAP: thật train / gốc / LoRA | chỉ test | 0,551 / 0,722 / 0,550 | 0,268 / 0,667 / 0,425 | 0,188 / 0,442 / 0,273 |
+| VGGish: thật train / gốc / LoRA | chỉ test | 6,52 / 4,55 / 4,25 | 3,85 / 5,47 / 4,18 | 1,19 / 6,74 / 2,36 |
+
+- **Đàn tranh so được với run4** (cùng clip tham chiếu): mốc thật train (0,273) và mô hình gốc (0,694) trùng khít bảng run4, nên
+  hai lần đo cùng thước. LoRA run5a hơn run4 một chút: CLAP 0,424 so với 0,441, VGGish 3,29 so với 3,66 (gần mốc thật 3,12).
+  Hàng nhầm lẫn đàn tranh của LoRA [12, 84, 0] so với run4 [9, 85, 2]: như nhau. Giả thuyết "kênh mới làm đàn tranh kém đi" không
+  được ủng hộ.
+- **Đàn bầu**: Top-1 LoRA 0,60 (run4: 0,19; mô hình gốc ≈ 0,02 với cả hai bộ phân loại). Bộ phân loại khác nên không so số trực tiếp,
+  nhưng mức tăng lớn hơn hẳn mức dao động; khả năng cao là nhờ train đàn bầu tăng từ 382 lên 835 clip. **Thước đo đàn bầu bị lệch
+  nguồn**: clip thật test chỉ được nhận đúng 32% (36/75 bị đoán là đàn tranh), và mốc thật train có FAD **xấu hơn** mô hình gốc
+  (VGGish 5,28 so với 4,79). Tức bản thu đàn bầu ở val/test khác hẳn ở train; LoRA "vượt" clip thật là vì giống train, không phải
+  vì hay hơn. Chỉ số đàn bầu đo "giống tập train" nhiều hơn "đúng nhạc cụ".
+- **Sáo trúc**: run4 LoRA gần như không đổi FAD-CLAP so với mô hình gốc; run5a giảm rõ (0,41 → 0,30; VGGish 5,50 → 2,39).
+  Tập tham chiếu sáo trúc đã đổi nên không so với run4.
+- F0 không đổi kết luận (LoRA + F0 lúc hơn lúc kém LoRA, trong mức nhiễu).
+- CLAP 512 chiều với 35–171 clip tham chiếu cho ma trận hiệp phương sai suy biến (scipy cảnh báo); FAD chỉ dùng để so trong
+  cùng một lần đo.
+- **Kết luận:** run5a ngang hoặc hơn run4 ở mọi chỗ so được (đàn tranh) và LoRA mang lại nhiều hơn rõ rệt ở đàn bầu, sáo trúc.
+  Cái giá vẫn là điều khiển bằng câu mô tả (xem trên). Với 2–3 nguồn mỗi nhạc cụ ở val/test, chỉ số bị điều kiện thu chi phối.
 
 **run3** (Kaggle v4, 26/11/2026; checkpoint và `metrics.json` ở `outputs/kaggle_run3_v4/`, không commit):
 
