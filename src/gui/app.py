@@ -13,6 +13,7 @@ Endpoints
   POST /api/load              (re)trigger model loading
   GET  /api/catalogue         instruments, caption vocabulary
   POST /api/generate          n LoRA variants (+ n base variants, + n real test clips), with analysis
+  GET  /api/progress/{job}    decoder step / analysis progress of a running /api/generate (job = client id)
   GET  /api/audio/{name}      a generated WAV from outputs/studio/
   GET  /api/real/{clip_id}    a real test clip
 """
@@ -23,6 +24,7 @@ import json
 import os
 import random
 import re
+import threading
 import time
 import uuid
 from contextlib import asynccontextmanager
@@ -49,6 +51,16 @@ STUDIO_OUT_DIR.mkdir(parents=True, exist_ok=True)
 
 AUDIO_NAME_RE = re.compile(r"^[A-Za-z0-9_-]+\.wav$")
 CLIP_ID_RE = re.compile(r"^[A-Za-z0-9_-]+$")
+JOB_ID_RE = r"^[A-Za-z0-9_-]{1,40}$"
+
+# Progress of the generation in flight (generation is serialised by the engine lock, so one slot is enough).
+_PROGRESS: Dict[str, Any] = {}
+_PROGRESS_LOCK = threading.Lock()
+
+
+def _progress(**kw) -> None:
+    with _PROGRESS_LOCK:
+        _PROGRESS.update(kw)
 
 # pYIN search ranges must match src/preprocess/instruments.py (đàn bầu A2–C6, đàn tranh G2–C7, sáo trúc G3–C7).
 INSTRUMENTS: List[Dict[str, Any]] = [
@@ -173,6 +185,7 @@ class GenerateRequest(BaseModel):
     temperature: float = Field(1.0, ge=0.5, le=1.5)
     seed: int = Field(-1, ge=-1, le=2**31 - 1)
     f0: F0Request = Field(default_factory=F0Request)
+    job_id: Optional[str] = Field(None, pattern=JOB_ID_RE)
 
 
 def build_f0_curve(f0: F0Request, duration: float) -> Optional[np.ndarray]:
@@ -235,6 +248,13 @@ def analyse(audio: np.ndarray, sr: int, pyin_hz) -> Dict[str, Any]:
     }
 
 
+def _analyse_counted(audio: np.ndarray, sr: int, pyin_hz) -> Dict[str, Any]:
+    out = analyse(audio, sr, pyin_hz)
+    with _PROGRESS_LOCK:
+        _PROGRESS["analysed"] = _PROGRESS.get("analysed", 0) + 1
+    return out
+
+
 def _save_wav(audio: np.ndarray, sr: int, stem: str) -> str:
     name = f"{stem}.wav"
     sf.write(STUDIO_OUT_DIR / name, audio, sr, subtype="PCM_16")
@@ -273,29 +293,40 @@ def run_generation(req: GenerateRequest) -> Dict[str, Any]:
     take_id = time.strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:6]
 
     plan = [("lora", True)] + ([("base", False)] if req.with_base else [])
+    n_real = min(req.variants, sum(1 for r in REFERENCE.values() if r["instrument"] == inst["id"])) if req.with_real else 0
+    frames = int(round(req.duration * model_engine.FRAME_RATE))
+    with _PROGRESS_LOCK:
+        _PROGRESS.clear()
+        _PROGRESS.update(job=req.job_id, phase="queued", passes=[k for k, _ in plan], pass_index=0, step=0,
+                         total=frames + 3, frames=frames, analysed=0, to_analyse=req.variants * len(plan) + n_real)
     groups = []
-    for key, use_lora in plan:
+    for p_i, (key, use_lora) in enumerate(plan):
+        _progress(phase=key, pass_index=p_i, step=0)
         clips, sr, elapsed = ENGINE.generate_batch(
             prompt, req.variants, use_lora=use_lora, duration=req.duration, guidance_scale=req.cfg_scale,
             # Mặc định của MusicGen: top-k 250, không top-p. T=0.85 + top-p 0.92 làm LoRA tắt dần −16 dB.
             temperature=req.temperature, top_p=None, top_k=250, seed=seed,
             target_f0=curve if use_lora else None,
+            on_step=lambda step, total: _progress(step=step, total=total),
         )
+        _progress(phase="analyse")
         groups.append({
             "key": key, "elapsed": round(elapsed, 2), "rtf": round(elapsed / (req.duration * len(clips)), 2),
             "clips": [{"index": i + 1, "audio_url": _save_wav(y, sr, f"{take_id}_{inst['id']}_{key}{i + 1}"),
-                       "analysis": analyse(y, sr, inst["pyin_hz"])} for i, y in enumerate(clips)],
+                       "analysis": _analyse_counted(y, sr, inst["pyin_hz"])} for i, y in enumerate(clips)],
         })
 
-    if req.with_real and REFERENCE:
+    if n_real:
+        _progress(phase="analyse")
         reals = _real_clips(inst["id"], req.variants, seed, req.duration)
         groups.append({
             "key": "real", "elapsed": None, "rtf": None,
             "clips": [{"index": i + 1, "audio_url": f"/api/real/{r['clip']['id']}",
                        "source": f"Video {r['clip']['source_id']}, giây {r['clip']['start']:g}",
-                       "analysis": analyse(r["audio"], r["sr"], inst["pyin_hz"])} for i, r in enumerate(reals)],
+                       "analysis": _analyse_counted(r["audio"], r["sr"], inst["pyin_hz"])} for i, r in enumerate(reals)],
         })
 
+    _progress(phase="done")
     note = None
     if curve is not None and not ENGINE.status.has_f0_encoder:
         note = "Checkpoint không có nhánh cao độ, nên cao độ đặt trước bị bỏ qua."
@@ -387,6 +418,15 @@ def generate(req: GenerateRequest):   # sync def -> runs in threadpool, doesn't 
         raise
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(500, f"{type(exc).__name__}: {exc}") from exc
+
+
+@app.get("/api/progress/{job}")
+async def progress(job: str):
+    with _PROGRESS_LOCK:
+        snap = dict(_PROGRESS)
+    if not snap or snap.get("job") != job:
+        return {"job": job, "phase": "queued"}   # not started yet (another generation may hold the engine)
+    return snap
 
 
 @app.get("/api/real/{clip_id}")

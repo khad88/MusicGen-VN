@@ -36,7 +36,9 @@ phrase vocabulary, generates 1–4 variants per batch (optionally the same numbe
 real clips from the **test split** of `data/hf_snapshot/<checkpoint's dataset revision>/` (`MUSICGEN_VN_REF_DIR` overrides;
 no snapshot of that revision → no real clips, never another revision's test split). Pitch targeting is shown as
 experimental, and the measured results per run are hard-coded in `app.py:RUN_FACTS` (copied from
-`PROPOSAL_VS_IMPLEMENTATION.md`; add an entry when a new run becomes the default). Generated WAVs go to `outputs/studio/`.
+`PROPOSAL_VS_IMPLEMENTATION.md`; add an entry when a new run becomes the default). Generation progress is real
+(a no-op logits processor counts decoder steps; `GET /api/progress/{job}`), and the Be Vietnam Pro font is vendored in
+`src/gui/static/fonts/` (OFL) so the Studio runs offline. Generated WAVs go to `outputs/studio/`.
 Don't assume other files mentioned in the planning docs exist; verify first.
 
 ### Planning docs vs. reality — read this before trusting any spec number

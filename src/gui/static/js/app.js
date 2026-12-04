@@ -12,6 +12,7 @@
   // No thousands grouping: in vi-VN "1.016 Hz" would read as a decimal.
   const num = (x, d = 1) => Number(x).toLocaleString("vi-VN", { minimumFractionDigits: d, maximumFractionDigits: d, useGrouping: false });
   const escapeHtml = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 
   // ------------------------------------------------------------------ pitch helpers
   // Vietnamese traditional solfège for the pentatonic notes the đàn tranh is tuned to.
@@ -24,6 +25,7 @@
   const western = (m) => WESTERN[pc(m)] + octave(m);
   const viName = (m) => (PENTA[pc(m)] || western(m)) + octave(m);
   const nearestWestern = (hz) => western(Math.round(hzToMidi(hz)));
+  const noteLabel = (hz) => { const m = Math.round(hzToMidi(hz)); return PENTA[pc(m)] !== undefined ? `${viName(m)} (${western(m)})` : western(m); };
 
   // ------------------------------------------------------------------ state
   const state = {
@@ -33,6 +35,7 @@
     n: store.get("variants", 2),
     f0: "none", notes: [], start: 60, end: 67, nextGlideEnd: true,
     status: null, history: [], current: null, active: null, promptEdited: false, busy: false,
+    blind: store.get("blind", false), tally: { right: 0, total: 0 },
   };
 
   // ------------------------------------------------------------------ theme (lacquer by default)
@@ -132,7 +135,7 @@
     const inst = state.byId[id];
     $$(".inst-tab").forEach((b) => { const on = b.dataset.id === id; b.setAttribute("aria-selected", String(on)); b.tabIndex = on ? 0 : -1; });
     $("#instAbout").textContent = inst.about;
-    if (!state.promptEdited) $("#prompt").value = buildPrompt();
+    if (!state.promptEdited) setPrompt(buildPrompt());
 
     const lo = Math.ceil(hzToMidi(inst.range_hz[0])), hi = Math.floor(hzToMidi(inst.range_hz[1]));
     state.notes = [];
@@ -161,7 +164,8 @@
           state.sel[g.id] = state.sel[g.id] === o.id ? null : o.id;
           if (state.sel.shape === "single") state.sel.pace = null;   // never paired in training
           store.set("caption", state.sel);
-          state.promptEdited = false; $("#prompt").value = buildPrompt();
+          state.promptEdited = false;
+          setPrompt(buildPrompt(), state.sel[g.id] === o.id ? o.phrase : null);
           paintChips(); updateTweakSummary();
         });
         chips.appendChild(b);
@@ -183,8 +187,17 @@
     const phrases = state.groups.map((g) => g.options.find((o) => o.id === state.sel[g.id])?.phrase).filter(Boolean);
     return phrases.length ? `A recording of ${inst.caption_name}: ${phrases.join(", ")}.` : inst.caption;
   }
-  $("#prompt").addEventListener("input", () => { state.promptEdited = $("#prompt").value !== buildPrompt(); paintChips(); });
-  $("#rebuildPrompt").addEventListener("click", () => { state.promptEdited = false; $("#prompt").value = buildPrompt(); paintChips(); });
+  // The mirror behind the textarea repeats its text invisibly; a <mark> there lights up the phrase a chip just added.
+  function setPrompt(text, phrase = null) { $("#prompt").value = text; renderMirror(phrase); }
+  function renderMirror(phrase) {
+    const t = $("#prompt").value, i = phrase ? t.lastIndexOf(phrase) : -1;
+    $("#promptMirror").innerHTML = (i < 0 ? escapeHtml(t)
+      : escapeHtml(t.slice(0, i)) + `<mark>${escapeHtml(phrase)}</mark>` + escapeHtml(t.slice(i + phrase.length))) + "\n";
+    $("#promptMirror").scrollTop = $("#prompt").scrollTop;
+  }
+  $("#prompt").addEventListener("input", () => { state.promptEdited = $("#prompt").value !== buildPrompt(); renderMirror(null); paintChips(); });
+  $("#prompt").addEventListener("scroll", () => { $("#promptMirror").scrollTop = $("#prompt").scrollTop; });
+  $("#rebuildPrompt").addEventListener("click", () => { state.promptEdited = false; setPrompt(buildPrompt()); paintChips(); });
 
   // ------------------------------------------------------------------ launch options
   function setCount(n) {
@@ -376,7 +389,9 @@
       with_base: $("#withBase").checked, with_real: $("#withReal").checked && realCount() > 0,
       duration: +$("#dur").value, cfg_scale: +$("#cfg").value, temperature: +$("#temp").value,
       seed: seedRaw === "" ? -1 : Math.max(0, parseInt(seedRaw, 10) || 0), f0: currentF0(),
+      job_id: "job" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
     };
+    state.job = body.job_id; state.prog = null;
     const est = estimate(), t0 = performance.now();
     showError(null); setBusy(true, est);
     try {
@@ -387,7 +402,7 @@
       store.set("speed", +Math.min(4, Math.max(0.25, 0.5 * store.get("speed", 1) + 0.5 * store.get("speed", 1) * took / est)).toFixed(3));
       d._at = new Date(); d._run = state.status.run;
       state.history.unshift(d); state.history = state.history.slice(0, 12);
-      setBusy(false); showTake(d);
+      setBusy(false); showTake(d, true);
       $("#results").scrollIntoView?.({ behavior: "smooth", block: "start" });
     } catch (e) {
       setBusy(false);
@@ -397,6 +412,57 @@
   const detailText = (d) => typeof d.detail === "string" ? d.detail : Array.isArray(d.detail) ? d.detail.map((x) => `${x.loc?.slice(-1)[0]}: ${x.msg}`).join("; ") : "";
   function showError(msg) { const e = $("#error"); e.hidden = !msg; e.textContent = msg || ""; }
   $("#goBtn").addEventListener("click", generate);
+
+  // ------------------------------------------------------------------ progress: the 4 EnCodec codebooks, step by step
+  const PASS_NAMES = { lora: "LoRA", base: "Mô hình gốc" };
+  function buildPasses(keys, frames) {
+    const box = $("#passes"); box.innerHTML = "";
+    keys.forEach((k) => {
+      const row = document.createElement("div"); row.className = "pass"; row.dataset.key = k; row.dataset.state = "waiting";
+      row.innerHTML = `<p class="pass-label">${PASS_NAMES[k]}<small>${state.n} bản cùng lượt</small></p><canvas aria-hidden="true"></canvas>`;
+      box.appendChild(row);
+    });
+    state.progFrames = frames;
+  }
+  function drawPass(row, steps, frames) {
+    const { ctx, w, h } = fit($("canvas", row)), K = 4, gap = 2, rh = (h - gap * (K - 1)) / K, cw = w / frames;
+    const lane = getComputedStyle(row).getPropertyValue("--lane").trim() || css("--son");
+    ctx.clearRect(0, 0, w, h);
+    for (let k = 0; k < K; k++) {
+      const y = k * (rh + gap);
+      ctx.fillStyle = css("--rule"); ctx.fillRect(0, y, w, rh);
+      // codebook k of frame t is sampled at step t + k (delay pattern), so row k trails row k-1 by one step
+      const done = Math.max(0, Math.min(frames, steps - k));
+      if (done > 0) { ctx.fillStyle = lane; ctx.fillRect(0, y, done * cw, rh); }
+      if (done > 0 && done < frames) { ctx.fillStyle = css("--ink"); ctx.fillRect((done - 1) * cw, y, Math.max(2, cw), rh); }
+    }
+  }
+  function renderProgress(sec) {
+    const p = state.prog, frames = p?.frames || state.progFrames, total = p?.total || frames + 3;
+    const rows = $$("#passes .pass");
+    const generating = p && (p.phase === "lora" || p.phase === "base");
+    const finished = !p ? 0 : generating ? p.pass_index : p.phase === "queued" ? 0 : p.pass_index + 1;
+    rows.forEach((row, i) => {
+      const steps = i < finished ? total : generating && i === p.pass_index ? p.step : 0;
+      row.dataset.state = i < finished ? "done" : steps > 0 ? "running" : "waiting";
+      drawPass(row, steps, frames);
+    });
+    let text;
+    if (!p || p.phase === "queued") text = "Đang chờ mô hình";
+    else if (generating) text = `${PASS_NAMES[p.phase]}: bước ${p.step} trên ${total}`;
+    else text = `Phân tích phổ và cao độ: ${Math.min(p.analysed, p.to_analyse)} trên ${p.to_analyse} clip`;
+    $("#pendingTime").textContent = `${text}, ${num(sec, 0)} giây`;
+  }
+  let polling = false;
+  async function pollProgress() {
+    if (polling || !state.busy) return;
+    polling = true;
+    try {
+      const r = await fetch(`/api/progress/${state.job}`);
+      if (r.ok) { const p = await r.json(); if (p.job === state.job && state.busy) state.prog = p; }
+    } catch { /* keep the last known progress */ }
+    polling = false;
+  }
 
   let busyTimer;
   function setBusy(on, est) {
@@ -411,13 +477,12 @@
       const extra = $("#withBase").checked ? ", rồi cùng số bản bằng mô hình gốc" : "";
       $("#takeLine").innerHTML = `Đang sinh ${state.n} bản <b>${escapeHtml(state.byId[state.inst].name.toLowerCase())}</b> bằng LoRA${extra}.`;
       const frames = Math.round(Number($("#dur").value) * 50);
-      $("#pendingHint").textContent = `Mỗi bản là ${frames} bước sinh mã EnCodec (4 mã mỗi bước), giải mã thành sóng 32 kHz. Các bản sinh cùng một lượt.`;
+      buildPasses(["lora", ...($("#withBase").checked ? ["base"] : [])], frames);
+      $("#pendingHint").textContent = `Mỗi hàng là một bảng mã EnCodec, mỗi ô là một khung 20 ms (${frames} khung cho ${num($("#dur").value, 1)} giây). Ở mỗi bước, mô hình sinh mã cho cả 4 hàng, hàng dưới chậm hơn hàng trên một bước (delay pattern của MusicGen), nên mép sáng có dạng bậc thang. Dự kiến khoảng ${Math.max(1, Math.round(est))} giây.`;
       const t0 = performance.now();
-      busyTimer = setInterval(() => {
-        const sec = (performance.now() - t0) / 1000;
-        $("#pendingTime").textContent = `${num(sec, 0)} giây, dự kiến khoảng ${Math.max(1, Math.round(est))} giây`;
-        $("#pendingBar").style.width = `${Math.min(96, 100 * (1 - Math.exp(-sec / (est * 0.7))))}%`;
-      }, 200);
+      const tick = () => { pollProgress(); renderProgress((performance.now() - t0) / 1000); };
+      tick();
+      busyTimer = setInterval(tick, 150);
     } else if (state.current) {
       $("#boardWrap").hidden = false; renderTakeLine(state.current);
     } else {
@@ -435,11 +500,24 @@
     if (g.key === "real") return "Tập test, người chơi mô hình chưa nghe";
     return `${g.clips.length} bản trong ${num(g.elapsed, 1)} giây`;
   }
-  function showTake(d) {
+  function showTake(d, fresh = false) {
     pauseAll();
     state.current = d;
     renderTakeLine(d);
     const note = $("#takeNote"); note.hidden = !d.note; note.textContent = d.note || "";
+    const canBlind = d.groups.length > 1, blind = state.blind && canBlind;
+    $("#blindBtn").hidden = !canBlind;
+    $("#blindBtn").setAttribute("aria-pressed", String(blind));
+    $("#blindBar").hidden = !blind;
+    if (blind) renderBlind(d);
+    else renderBoard(d);
+    $("#legendTarget").hidden = !d.f0_target || (blind && !d._revealed);
+    $("#boardWrap").hidden = false;
+    renderHistory();
+    if (fresh && !reducedMotion.matches) gild($$(".cell"));
+    else requestAnimationFrame(() => $$(".cell").forEach(drawCell));
+  }
+  function renderBoard(d) {
     const board = $("#board"); board.innerHTML = "";
     board.style.setProperty("--cols", d.groups.length);
     d.groups.forEach((g) => {
@@ -450,13 +528,113 @@
     for (let i = 0; i < d.variants; i++) {
       d.groups.forEach((g) => {
         const clip = g.clips[i];
-        board.appendChild(clip ? buildCell(clip, g, d) : document.createElement("div"));
+        const cell = clip ? buildCell(clip, g, d) : document.createElement("div");
+        cell._row = i;
+        board.appendChild(cell);
       });
     }
+  }
+
+  // ------------------------------------------------------------------ blind listening
+  // All clips of the take, shuffled and unlabelled; guess each source, then flip the labels.
+  const GUESS = { real: "Thật", lora: "LoRA", base: "Gốc" };
+  const LETTERS = "ABCDEFGHIJKL";
+  function renderBlind(d) {
+    const board = $("#board"); board.innerHTML = "";
+    const items = d.groups.flatMap((g) => g.clips.map((c) => ({ g, c })));
+    if (!d._order || d._order.length !== items.length) {
+      d._order = items.map((_, i) => i);
+      for (let i = d._order.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [d._order[i], d._order[j]] = [d._order[j], d._order[i]]; }
+      d._guess = {}; d._revealed = false; d._scored = false;
+    }
+    const cols = d.groups.length;
+    board.style.setProperty("--cols", cols);
+    d._order.forEach((idx, pos) => {
+      const { g, c } = items[idx], cell = buildCell(c, g, d);
+      Object.assign(cell, { _row: Math.floor(pos / cols), _pos: pos, _idx: idx, _letter: LETTERS[pos] });
+      if (d._revealed) showLabel(cell, d); else hideLabel(cell, d);
+      board.appendChild(cell);
+    });
+    renderBlindBar(d);
+  }
+  function hideLabel(cell, d) {
+    cell.classList.add("blind"); cell.dataset.key = "blind";
+    $(".cell-name", cell).textContent = `Mẫu ${cell._letter}`;
+    const box = document.createElement("div");
+    box.className = "guess"; box.setAttribute("role", "group"); box.setAttribute("aria-label", `Đoán nguồn của mẫu ${cell._letter}`);
+    box.innerHTML = "<span>Bạn đoán</span>" + d.groups.map((g) => `<button type="button" class="chip" data-k="${g.key}">${GUESS[g.key]}</button>`).join("");
+    const paint = () => $$(".chip", box).forEach((b) => b.setAttribute("aria-pressed", String(d._guess[cell._idx] === b.dataset.k)));
+    box.addEventListener("click", (e) => {
+      const b = e.target.closest(".chip"); if (!b || d._revealed) return;
+      d._guess[cell._idx] = d._guess[cell._idx] === b.dataset.k ? null : b.dataset.k;
+      paint(); renderBlindBar(d);
+    });
+    paint();
+    $(".cell-canvas", cell).after(box);
+  }
+  function showLabel(cell, d) {
+    const key = cell._g.key, guess = d._guess[cell._idx];
+    cell.classList.remove("blind"); cell.dataset.key = key;
+    $(".guess", cell)?.remove();
+    $(".cell-name", cell).textContent = `Mẫu ${cell._letter}: ${GROUP_NAMES[key](d)}`;
+    const verdict = document.createElement("li");
+    verdict.innerHTML = !guess ? "Bạn chưa đoán mẫu này"
+      : guess === key ? '<span class="near">Bạn đoán đúng</span>' : `<span class="off">Bạn đoán ${GUESS[guess]}</span>`;
+    $(".cell-facts", cell).prepend(verdict);
+    drawCell(cell);
+  }
+  function blindScore(d) {
+    const guessed = Object.entries(d._guess).filter(([, k]) => k);
+    const items = d.groups.flatMap((g) => g.clips.map(() => g.key));
+    return { guessed: guessed.length, right: guessed.filter(([i, k]) => items[i] === k).length, total: items.length };
+  }
+  function renderBlindBar(d) {
+    const s = blindScore(d);
+    $("#revealBtn").hidden = d._revealed;
+    $("#blindText").innerHTML = d._revealed
+      ? `Đúng <b>${s.right} trên ${s.guessed}</b> mẫu đã đoán. Cả phiên: ${state.tally.right} trên ${state.tally.total}. Sinh lượt mới để nghe mù tiếp.`
+      : `Nghe từng mẫu rồi đoán nguồn của nó. Đã đoán ${s.guessed} trên ${s.total} mẫu.`;
+  }
+  function reveal() {
+    const d = state.current;
+    if (!d || d._revealed) return;
+    pauseAll();
+    d._revealed = true;
+    if (!d._scored) { const s = blindScore(d); state.tally.right += s.right; state.tally.total += s.guessed; d._scored = true; }
+    renderBlindBar(d);
     $("#legendTarget").hidden = !d.f0_target;
-    $("#boardWrap").hidden = false;
-    renderHistory();
-    requestAnimationFrame(() => $$(".cell").forEach(drawCell));
+    const P = "perspective(1000px) rotateY(";
+    $$(".cell").sort((a, b) => a._pos - b._pos).forEach((cell, i) => {
+      if (reducedMotion.matches) { showLabel(cell, d); return; }
+      const out = cell.animate([{ transform: P + "0deg)" }, { transform: P + "90deg)" }],
+        { duration: 170, delay: i * 80, easing: "cubic-bezier(.4,0,1,1)", fill: "forwards" });
+      out.finished.then(() => {
+        showLabel(cell, d);
+        cell.animate([{ transform: P + "-90deg)" }, { transform: P + "0deg)" }], { duration: 230, easing: "cubic-bezier(0,0,.2,1)" });
+        out.cancel();
+      });
+    });
+  }
+  $("#revealBtn").addEventListener("click", reveal);
+  $("#blindBtn").addEventListener("click", () => {
+    state.blind = !state.blind; store.set("blind", state.blind);
+    if (state.current) showTake(state.current);
+  });
+  // The one orchestrated moment: spectrograms are laid down left to right like gold leaf, row after row.
+  function gild(cells) {
+    const t0 = performance.now(), DUR = 900, STAGGER = 90;
+    cells.forEach((c) => { c._reveal = 0; });
+    const frame = (now) => {
+      let running = false;
+      cells.forEach((c) => {
+        const t = Math.min(1, Math.max(0, (now - t0 - c._row * STAGGER) / DUR));
+        c._reveal = 1 - Math.pow(1 - t, 3);
+        if (t < 1) running = true;
+        drawCell(c);
+      });
+      if (running) requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
   }
 
   function buildCell(c, g, take) {
@@ -482,12 +660,17 @@
     cell._c = c; cell._g = g; cell._take = take; cell._audio = audio; cell._img = specImage(a.mel);
     $(".play", cell).addEventListener("click", () => (audio.paused ? audio.play() : audio.pause()));
     audio.addEventListener("play", () => { pauseAll(audio); cell.classList.add("playing"); $(".play", cell).setAttribute("aria-label", "Dừng"); state.active = cell; tick(); });
-    audio.addEventListener("pause", () => { cell.classList.remove("playing"); $(".play", cell).setAttribute("aria-label", "Phát"); });
+    audio.addEventListener("pause", () => { cell.classList.remove("playing"); $(".play", cell).setAttribute("aria-label", "Phát"); drawCell(cell); });
     audio.addEventListener("ended", () => drawCell(cell));
-    $(".cell-canvas", cell).addEventListener("click", (e) => {
+    const cv = $(".cell-canvas", cell);
+    cv.addEventListener("click", (e) => {
       const r = e.currentTarget.getBoundingClientRect();
       if (audio.duration) { audio.currentTime = ((e.clientX - r.left) / r.width) * audio.duration; drawCell(cell); if (audio.paused) audio.play(); }
     });
+    let hoverRaf;
+    const hover = (pt) => { cell._hover = pt; cancelAnimationFrame(hoverRaf); hoverRaf = requestAnimationFrame(() => drawCell(cell)); };
+    cv.addEventListener("pointermove", (e) => { if (e.pointerType === "mouse") hover({ x: e.offsetX, y: e.offsetY }); });
+    cv.addEventListener("pointerleave", () => hover(null));
     return cell;
   }
   const median = (xs) => { const s = [...xs].sort((a, b) => a - b); return s[Math.floor(s.length / 2)]; };
@@ -556,11 +739,14 @@
       ctx.fillRect(i * bw, mid - bh, Math.max(1, bw - 1), bh * 2);
     }
 
+    const rv = cell._reveal ?? 1, edge = rv * w;
+    ctx.save();
+    ctx.beginPath(); ctx.rect(0, specTop, edge, specH); ctx.clip();
     ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "high";
     ctx.drawImage(cell._img, 0, specTop, w, specH);
     const freqs = a.mel.freqs;
     if ($("#overlay").checked) {
-      const dur = a.duration, target = cell._g.key === "lora" ? cell._take.f0_target : null;
+      const dur = a.duration, target = cell._g.key === "lora" && !cell.classList.contains("blind") ? cell._take.f0_target : null;
       ctx.lineJoin = "round"; ctx.lineCap = "round";
       if (target) {
         ctx.setLineDash([6, 4]); ctx.lineWidth = 2; ctx.strokeStyle = css("--son"); ctx.beginPath();
@@ -578,6 +764,25 @@
       };
       trace(4.5, css("--halo")); trace(2, css("--ink"));
     }
+    // 3. While playing, the leaf just behind the playhead catches the light and fades back.
+    if (!audio.paused && prog > 0 && !reducedMotion.matches) {
+      const img = cell._img, x = prog * w, trail = Math.max(28, (w * 0.35) / a.duration), N = 14;
+      ctx.globalCompositeOperation = lightNow() ? "multiply" : "lighter";
+      for (let i = 0; i < N; i++) {
+        const x0 = x - trail * (1 - i / N), x1 = x - trail * (1 - (i + 1) / N);
+        if (x1 <= 0) continue;
+        ctx.globalAlpha = (lightNow() ? 0.5 : 0.55) * Math.pow((i + 1) / N, 2);
+        ctx.drawImage(img, (Math.max(0, x0) / w) * img.width, 0, ((x1 - Math.max(0, x0)) / w) * img.width, img.height, Math.max(0, x0), specTop, x1 - Math.max(0, x0), specH);
+      }
+      ctx.globalAlpha = 1; ctx.globalCompositeOperation = "source-over";
+    }
+    ctx.restore();
+    if (rv < 1 && edge > 0) {   // the leaf's leading edge
+      const g = ctx.createLinearGradient(edge - 18, 0, edge, 0);
+      g.addColorStop(0, "rgba(0,0,0,0)"); g.addColorStop(1, css("--gold"));
+      ctx.fillStyle = g; ctx.fillRect(Math.max(0, edge - 18), specTop, Math.min(18, edge), specH);
+      ctx.fillStyle = css("--egg"); ctx.fillRect(edge - 1, specTop, 1.5, specH);
+    }
     ctx.font = `11px ${css("--font")}`; ctx.textBaseline = "middle"; ctx.textAlign = "left";
     let lastY = Infinity;
     for (const f of [500, 1000, 2000, 4000]) {
@@ -588,6 +793,43 @@
       ctx.fillStyle = css("--ink-2"); ctx.fillText(label, 7, y);
     }
     if (prog > 0) { ctx.fillStyle = laneColor; ctx.fillRect(prog * w - 1, 0, 2, h); }
+
+    ctx.font = `600 12px ${css("--font")}`;
+    const tag = (text, x, y, color) => {   // a small label box kept inside the spectrogram
+      const tw = ctx.measureText(text).width + 12, th = 20;
+      const bx = x + 10 + tw > w ? x - 10 - tw : x + 10, by = Math.min(Math.max(specTop + 2, y - th - 4), specTop + specH - th - 2);
+      ctx.fillStyle = css("--halo"); ctx.fillRect(bx, by, tw, th);
+      ctx.fillStyle = color; ctx.textBaseline = "middle"; ctx.textAlign = "left"; ctx.fillText(text, bx + 6, by + th / 2 + 0.5);
+    };
+    // The note sounding under the playhead, read from the measured pitch track.
+    if (prog > 0 && prog < 1 && rv === 1) {
+      const fi = Math.round(prog * a.duration * a.f0_fps);
+      let hz = null;
+      for (let k = 0; k <= 3 && hz == null; k++) hz = a.f0_track[fi - k] ?? a.f0_track[fi + k] ?? null;
+      if (hz) {
+        const x = prog * w, y = yForHz(hz, freqs, specTop, specH);
+        ctx.beginPath(); ctx.arc(x, y, 4, 0, Math.PI * 2); ctx.fillStyle = css("--ink"); ctx.fill();
+        ctx.lineWidth = 2; ctx.strokeStyle = css("--halo"); ctx.stroke();
+        tag(noteLabel(hz), x, y, css("--ink"));
+      }
+    }
+    // Hover: time, frequency and nearest note under the cursor.
+    const hv = cell._hover;
+    if (hv && rv === 1) {
+      ctx.save();
+      ctx.setLineDash([3, 3]); ctx.lineWidth = 1; ctx.strokeStyle = css("--ink-2");
+      ctx.beginPath(); ctx.moveTo(hv.x + 0.5, 0); ctx.lineTo(hv.x + 0.5, h);
+      const inSpec = hv.y >= specTop;
+      if (inSpec) { ctx.moveTo(0, hv.y + 0.5); ctx.lineTo(w, hv.y + 0.5); }
+      ctx.stroke(); ctx.restore();
+      const t = (hv.x / w) * a.duration;
+      const f0 = inSpec ? hzForY(hv.y, freqs, specTop, specH) : null, f = f0 > 30 ? f0 : null;   // mel bin 0 is 0 Hz
+      tag(`${num(t, 2)} s` + (f ? `, ${Math.round(f)} Hz, gần ${noteLabel(f)}` : ""), hv.x, inSpec ? hv.y : specTop + 22, css("--ink-2"));
+    }
+  }
+  function hzForY(y, freqs, top, h) {
+    const n = freqs.length, pos = Math.min(n - 1, Math.max(0, ((top + h - y) / h) * (n - 1))), lo = Math.min(n - 2, Math.floor(pos));
+    return freqs[lo] + (freqs[lo + 1] - freqs[lo]) * (pos - lo);
   }
 
   $("#overlay").addEventListener("change", () => $$(".cell").forEach(drawCell));

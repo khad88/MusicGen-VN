@@ -20,7 +20,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 
 import numpy as np
 
@@ -230,6 +230,23 @@ def _register_f0_hooks(model, cross: bool) -> None:
     model._f0_hooks = True
 
 
+def _step_counter(on_step: Callable[[int, int], None], total: int):
+    """A no-op logits processor that reports progress: generate() calls it once per decoder step
+    (verified on transformers 5.19 with CFG and batch > 1)."""
+    from transformers import LogitsProcessor, LogitsProcessorList
+
+    class StepCounter(LogitsProcessor):
+        def __init__(self):
+            self.step = 0
+
+        def __call__(self, input_ids, scores):
+            self.step += 1
+            on_step(self.step, total)
+            return scores
+
+    return LogitsProcessorList([StepCounter()])
+
+
 def run2_grid(f0_hz: np.ndarray) -> np.ndarray:
     voiced = (f0_hz > 0).astype(np.float32)
     log_f0 = np.where(voiced > 0, np.log1p(np.maximum(f0_hz, 0)), 0.0).astype(np.float32)
@@ -430,10 +447,13 @@ class MusicGenVNEngine:
         top_k: Optional[int] = 250,
         seed: int = 0,
         target_f0: F0Spec = None,
+        on_step: Optional[Callable[[int, int], None]] = None,
     ) -> Tuple[List[np.ndarray], int, float]:
         """n samples of one prompt in one batch. Return ([audio float32 mono] * n, sample_rate, elapsed_seconds).
 
         Sample i depends on the whole batch (one seed per call), so (seed, n, i) reproduces a clip, not (seed, i).
+        on_step(step, total) is called after every decoder step (one step = one frame of all 4 codebooks,
+        shifted by the delay pattern), so total = frames + 3.
         """
         import torch
 
@@ -464,6 +484,8 @@ class MusicGenVNEngine:
                     gen_kwargs["top_p"] = top_p
                 if top_k is not None:
                     gen_kwargs["top_k"] = top_k
+                if on_step is not None:
+                    gen_kwargs["logits_processor"] = _step_counter(on_step, max_tokens)
                 with torch.no_grad():
                     if use_lora:
                         audio_values = model.generate(**inputs, **gen_kwargs)

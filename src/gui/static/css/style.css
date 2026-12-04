@@ -123,13 +123,28 @@ code { font: inherit; color: var(--ink-2); }
 .prompt { margin-top: 20px; display: grid; gap: 6px; }
 .prompt-head { display: flex; gap: 14px; align-items: baseline; }
 .prompt-head label { font-size: 14px; color: var(--ink-3); }
+/* The textarea sits on a mirror with the same text metrics; the mirror paints the highlight behind
+   the phrase a chip just added (text in the mirror is transparent, the textarea draws the glyphs). */
+.prompt-box { display: grid; }
+.prompt-box > * { grid-area: 1 / 1; }
+textarea, .prompt-mirror {
+  width: 100%; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--rule-2);
+  font: 400 14.5px/1.55 var(--font); letter-spacing: normal;
+}
 textarea {
-  width: 100%; resize: vertical; padding: 10px 12px; border-radius: 8px;
-  border: 1px solid var(--rule-2); background: var(--panel); color: var(--ink);
-  font: 400 14.5px/1.55 var(--font);
+  position: relative; z-index: 1; resize: vertical; background: transparent; color: var(--ink);
   field-sizing: content; min-height: 3.4em;
 }
 textarea:focus { outline: none; border-color: var(--gold); }
+.prompt-mirror {
+  background: var(--panel); color: transparent; border-color: transparent;
+  white-space: pre-wrap; overflow-wrap: break-word; overflow: hidden;
+}
+.prompt-mirror mark { color: transparent; background: transparent; border-radius: 3px; animation: phrase-in 2.4s ease-out; }
+@keyframes phrase-in {
+  0%, 30% { background: color-mix(in srgb, var(--son) 45%, transparent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--son) 45%, transparent); }
+  100% { background: transparent; box-shadow: 0 0 0 2px transparent; }
+}
 .hint { font-size: 13px; color: var(--ink-3); line-height: 1.55; margin: 0; max-width: 78ch; }
 .link {
   border: 0; background: none; padding: 0; font-size: 13.5px; color: var(--ink-2);
@@ -229,7 +244,7 @@ input[type="range"]::-moz-range-thumb { width: 14px; height: 14px; border-radius
 .play svg { width: 15px; height: 15px; }
 .play .i-pause, .cell.playing .play .i-play { display: none; }
 .cell.playing .play .i-pause { display: block; }
-.cell-canvas { display: block; width: 100%; height: 132px; border-radius: 2px; cursor: pointer; }
+.cell-canvas { display: block; width: 100%; height: 132px; border-radius: 2px; cursor: crosshair; }
 .cell-facts { list-style: none; margin: 8px 0 0; padding: 0; font-size: 13px; color: var(--ink-2); display: grid; gap: 1px; }
 .cell-facts b { color: var(--ink); font-weight: 600; }
 .cell-facts .off { color: var(--son); font-weight: 600; }
@@ -240,6 +255,20 @@ input[type="range"]::-moz-range-thumb { width: 14px; height: 14px; border-radius
   .cell-name small { display: inline; }
 }
 
+/* blind listening */
+.toggle { margin-left: auto; border: 1px solid var(--rule-2); background: none; border-radius: 999px; padding: 6px 16px; font-size: 14px; color: var(--ink-2); }
+.toggle:hover { color: var(--ink); border-color: var(--ink-2); }
+.toggle[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--ground); font-weight: 600; }
+.blind-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px 24px; flex-wrap: wrap; padding: 0 0 16px; }
+.blind-bar p { margin: 0; color: var(--ink-2); font-size: 15px; max-width: 80ch; }
+.blind-bar b { color: var(--ink); }
+.go-small { padding: 9px 20px; font-size: 15px; border-radius: 8px; }
+[data-key="blind"] { --lane: var(--ink-2); }
+.cell.blind .cell-facts, .cell.blind .cell-dl { display: none; }
+.guess { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 10px; font-size: 13.5px; color: var(--ink-3); }
+.guess span { margin-right: 4px; }
+.guess .chip { padding: 3px 12px; font-size: 13.5px; }
+
 .legend { display: flex; gap: 10px 24px; flex-wrap: wrap; align-items: center; padding-top: 14px; margin-top: 14px; border-top: 1px solid var(--rule); font-size: 13.5px; color: var(--ink-2); }
 .legend svg { width: 24px; height: 8px; vertical-align: middle; margin-right: 8px; }
 .lg-meas { stroke: var(--ink); stroke-width: 3; }
@@ -247,11 +276,16 @@ input[type="range"]::-moz-range-thumb { width: 14px; height: 14px; border-radius
 .legend label { margin-left: auto; display: inline-flex; gap: 8px; align-items: center; cursor: pointer; }
 .legend input { accent-color: var(--son); }
 
-.pending { margin-top: 24px; max-width: 560px; }
-.pending-time { margin: 0 0 10px; font-size: 15px; }
-.pending-bar { height: 3px; background: var(--rule); border-radius: 2px; overflow: hidden; }
-.pending-bar span { display: block; height: 100%; width: 0; background: var(--gold); transition: width .25s linear; }
-.pending .hint { margin-top: 10px; }
+.pending { margin-top: 24px; max-width: 980px; }
+.pending-time { margin: 0 0 12px; font-size: 15px; }
+.passes { display: grid; gap: 12px; }
+.pass { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 4px 16px; align-items: center; }
+.pass-label { font-size: 14px; }
+.pass-label small { display: block; font-size: 12.5px; color: var(--ink-3); }
+.pass[data-state="waiting"] .pass-label { color: var(--ink-3); }
+.pass canvas { display: block; width: 100%; height: 30px; }
+.pending .hint { margin-top: 12px; }
+@media (max-width: 600px) { .pass { grid-template-columns: minmax(0, 1fr); } }
 
 .history { margin-top: 32px; }
 .history h3 { font-size: 15px; margin-bottom: 6px; }

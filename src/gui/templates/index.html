@@ -5,9 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>MusicGen-VN Studio</title>
   <link rel="icon" href="data:," />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@300;400;500;600;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/fonts/fonts.css" />
   <link rel="stylesheet" href="/static/css/style.css" />
   <script src="/static/js/app.js" defer></script>
 </head>
@@ -41,7 +39,10 @@
             <label for="prompt">Câu gửi cho mô hình</label>
             <button type="button" class="link" id="rebuildPrompt" hidden>Ghép lại từ lựa chọn</button>
           </div>
-          <textarea id="prompt" rows="2" maxlength="400" spellcheck="false"></textarea>
+          <div class="prompt-box">
+            <div class="prompt-mirror" id="promptMirror" aria-hidden="true"></div>
+            <textarea id="prompt" rows="2" maxlength="400" spellcheck="false"></textarea>
+          </div>
           <p class="hint">Câu tiếng Anh, ghép từ đúng các cụm từ mô hình đã gặp lúc huấn luyện. Bạn có thể sửa tay, nhưng bộ mã hóa T5 không đọc được dấu tiếng Việt.</p>
         </div>
       </div>
@@ -104,16 +105,21 @@
       <div class="results-head">
         <h2 id="resultsTitle">Nghe và so sánh</h2>
         <p class="take-line" id="takeLine">Chọn nhạc cụ, mô tả tiếng đàn, rồi bấm Sinh âm thanh.</p>
+        <button type="button" class="toggle" id="blindBtn" aria-pressed="false" hidden>Nghe mù</button>
       </div>
       <p class="take-note" id="takeNote" hidden></p>
 
       <div class="pending" id="pending" hidden>
         <p class="pending-time" id="pendingTime"></p>
-        <div class="pending-bar"><span id="pendingBar"></span></div>
+        <div class="passes" id="passes"></div>
         <p class="hint" id="pendingHint"></p>
       </div>
 
       <div class="board-wrap" id="boardWrap" hidden>
+        <div class="blind-bar" id="blindBar" hidden>
+          <p id="blindText" aria-live="polite"></p>
+          <button type="button" class="go go-small" id="revealBtn">Lật nhãn</button>
+        </div>
         <div class="board" id="board"></div>
         <div class="legend">
           <span><svg viewBox="0 0 24 8" aria-hidden="true"><path d="M0 4h24" class="lg-meas"/></svg>Cao độ đo được (pYIN)</span>
