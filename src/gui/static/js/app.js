@@ -42,7 +42,7 @@
   const root = document.documentElement;
   if (store.get("theme", "dark") === "light") root.dataset.theme = "light";
   const lightNow = () => root.dataset.theme === "light";
-  const css = (n) => getComputedStyle(root).getPropertyValue(n).trim();
+  const css = (n, el = root) => getComputedStyle(el).getPropertyValue(n).trim();
   $("#themeBtn").addEventListener("click", () => {
     if (lightNow()) delete root.dataset.theme; else root.dataset.theme = "light";
     store.set("theme", lightNow() ? "light" : "dark");
@@ -131,7 +131,9 @@
   }
 
   function selectInstrument(id) {
+    const changed = root.dataset.inst !== id;
     state.inst = id; store.set("instrument", id);
+    root.dataset.inst = id;
     const inst = state.byId[id];
     $$(".inst-tab").forEach((b) => { const on = b.dataset.id === id; b.setAttribute("aria-selected", String(on)); b.tabIndex = on ? 0 : -1; });
     $("#instAbout").textContent = inst.about;
@@ -146,6 +148,7 @@
     state.end = state.notes[Math.min(state.notes.length - 1, si + 3)];
     state.nextGlideEnd = true;
     drawStrings(); renderReadout(); renderRealOption(); updateGoNote();
+    drawEmblem(changed);
   }
 
   // ------------------------------------------------------------------ caption builder
@@ -426,15 +429,15 @@
   }
   function drawPass(row, steps, frames) {
     const { ctx, w, h } = fit($("canvas", row)), K = 4, gap = 2, rh = (h - gap * (K - 1)) / K, cw = w / frames;
-    const lane = getComputedStyle(row).getPropertyValue("--lane").trim() || css("--son");
+    const lane = css("--lane", row) || css("--accent", row);
     ctx.clearRect(0, 0, w, h);
     for (let k = 0; k < K; k++) {
       const y = k * (rh + gap);
-      ctx.fillStyle = css("--rule"); ctx.fillRect(0, y, w, rh);
+      ctx.fillStyle = css("--rule", row); ctx.fillRect(0, y, w, rh);
       // codebook k of frame t is sampled at step t + k (delay pattern), so row k trails row k-1 by one step
       const done = Math.max(0, Math.min(frames, steps - k));
       if (done > 0) { ctx.fillStyle = lane; ctx.fillRect(0, y, done * cw, rh); }
-      if (done > 0 && done < frames) { ctx.fillStyle = css("--ink"); ctx.fillRect((done - 1) * cw, y, Math.max(2, cw), rh); }
+      if (done > 0 && done < frames) { ctx.fillStyle = css("--ink", row); ctx.fillRect((done - 1) * cw, y, Math.max(2, cw), rh); }
     }
   }
   function renderProgress(sec) {
@@ -472,6 +475,7 @@
     clearInterval(busyTimer);
     $("#pending").hidden = !on;
     if (on) {
+      $("#results").dataset.inst = state.inst;
       pauseAll();
       $("#boardWrap").hidden = true; $("#takeNote").hidden = true;
       const extra = $("#withBase").checked ? ", rồi cùng số bản bằng mô hình gốc" : "";
@@ -503,6 +507,7 @@
   function showTake(d, fresh = false) {
     pauseAll();
     state.current = d;
+    $("#results").dataset.inst = d.instrument;
     renderTakeLine(d);
     const note = $("#takeNote"); note.hidden = !d.note; note.textContent = d.note || "";
     const canBlind = d.groups.length > 1, blind = state.blind && canBlind;
@@ -657,7 +662,7 @@
     dl.setAttribute("aria-label", `Tải ${word.toLowerCase()} ${c.index} dạng WAV`);
 
     const audio = $("audio", cell); audio.src = c.audio_url;
-    cell._c = c; cell._g = g; cell._take = take; cell._audio = audio; cell._img = specImage(a.mel);
+    cell._c = c; cell._g = g; cell._take = take; cell._audio = audio; cell._img = specImage(a.mel, take.instrument);
     $(".play", cell).addEventListener("click", () => (audio.paused ? audio.play() : audio.pause()));
     audio.addEventListener("play", () => { pauseAll(audio); cell.classList.add("playing"); $(".play", cell).setAttribute("aria-label", "Dừng"); state.active = cell; tick(); });
     audio.addEventListener("pause", () => { cell.classList.remove("playing"); $(".play", cell).setAttribute("aria-label", "Phát"); drawCell(cell); });
@@ -677,6 +682,117 @@
   function pauseAll(except) { $$(".cell audio").forEach((a) => a !== except && a.pause()); }
   function tick() { const c = state.active; if (!c || c._audio.paused) return; drawCell(c); requestAnimationFrame(tick); }
 
+  // ------------------------------------------------------------------ instrument emblem
+  // One drawing per instrument, played once when it is chosen: the đàn bầu's single string sounding a harmonic
+  // while the rod bends it, the đàn tranh's sixteen strings swept in a glissando past their diagonal of bridges,
+  // the sáo trúc's six finger holes uncovered one by one from the far end, each letting out a breath.
+  const emblemEl = $("#emblem");
+  let emblemRaf = 0, emblemW = 0;
+  const clamp01 = (x) => Math.max(0, Math.min(1, x));
+  function drawEmblem(play) {
+    cancelAnimationFrame(emblemRaf);
+    const svg = emblemEl, w = svg.clientWidth || 900, h = svg.clientHeight || 76;
+    emblemW = svg.clientWidth;
+    svg.setAttribute("viewBox", `0 0 ${w} ${h}`);
+    svg.innerHTML = "";
+    const frame = (EMBLEMS[state.inst] || EMBLEMS.dan_bau)(svg, w, h);
+    if (!play || reducedMotion.matches) { frame(Infinity); return; }
+    const t0 = performance.now();
+    const step = (now) => { if (frame((now - t0) / 1000)) emblemRaf = requestAnimationFrame(step); else frame(Infinity); };
+    emblemRaf = requestAnimationFrame(step);
+  }
+  const EMBLEMS = {
+    dan_bau(svg, w, h) {
+      const x0 = 8, xr = Math.min(w - 40, w * 0.9), by = h - 20, L = h - 12;
+      svg.append(svgEl("rect", { class: "e-fill", x: x0, y: by, width: xr - x0 + 22, height: 9, rx: 4.5 }));
+      const peg = svgEl("rect", { class: "e-fill", x: x0 + 6, y: by - 14, width: 6, height: 14, rx: 2 });
+      const rod = svgEl("path", { class: "e-line", "stroke-width": 3 });
+      const gourd = svgEl("ellipse", { class: "e-fill", rx: 15, ry: 12 });
+      const str = svgEl("path", { class: "e-hot", "stroke-width": 1.6 });
+      const node = svgEl("circle", { class: "e-gold", r: 3 });
+      svg.append(peg, str, rod, gourd, node);
+      let phase = 0, last = 0;
+      return (t) => {
+        const done = !isFinite(t);
+        const bend = done ? 0 : 0.26 * Math.sin(Math.PI * clamp01((t - 0.35) / 1.3));   // the rod is pushed, then released
+        const amp = done ? 0 : 10 * Math.exp(-t / 1.1);
+        if (!done) { phase += 2 * Math.PI * 5.5 * (1 + 1.6 * bend) * (t - last); last = t; }
+        const ang = -0.12 - bend, at = (f) => [xr + L * f * Math.sin(ang), by - L * f * Math.cos(ang)];
+        const [tx, ty] = at(1), [mx, my] = at(0.55), [px, py] = at(0.42), [gx, gy] = at(0.3);
+        rod.setAttribute("d", `M${xr} ${by} Q${mx + 4} ${my} ${tx} ${ty}`);
+        gourd.setAttribute("cx", gx + 4); gourd.setAttribute("cy", gy);
+        const ax = x0 + 9, ay = by - 12, N = 64;
+        let d = "";
+        for (let i = 0; i <= N; i++) {
+          const u = i / N, y = ay + (py - ay) * u + amp * Math.sin(2 * Math.PI * u) * Math.cos(phase);   // 2nd harmonic: node at the middle
+          d += `${i ? "L" : "M"}${(ax + (px - ax) * u).toFixed(1)} ${y.toFixed(1)}`;
+        }
+        str.setAttribute("d", d);
+        node.setAttribute("cx", (ax + px) / 2); node.setAttribute("cy", (ay + py) / 2);
+        return t < 2.4;
+      };
+    },
+    dan_tranh(svg, w, h) {
+      const n = 16, L = 10, R = w - 10;
+      const yAt = (i, x) => { const yl = 5 + i * ((h - 10) / (n - 1)), yr = 15 + i * ((h - 30) / (n - 1)); return yl + (yr - yl) * (x - L) / (R - L); };
+      const bx = (i) => L + (R - L) * (0.6 - 0.28 * (i / (n - 1)));   // con nhạn on a diagonal
+      svg.append(svgEl("path", { class: "e-line", "stroke-width": 2.5, d: `M${L} ${yAt(0, L) - 3}L${L} ${yAt(n - 1, L) + 3}M${R} ${yAt(0, R) - 3}L${R} ${yAt(n - 1, R) + 3}` }));
+      const strings = [];
+      for (let i = 0; i < n; i++) {
+        const sw = 1.5 - 0.7 * (i / (n - 1)), x = bx(i), y = yAt(i, x);
+        svg.append(svgEl("path", { class: "e-line", "stroke-width": sw, d: `M${L} ${yAt(i, L)}L${x} ${y}` }));
+        const cold = svgEl("path", { class: "e-line", "stroke-width": sw });
+        const hot = svgEl("path", { class: "e-hot", "stroke-width": sw + 0.5, opacity: 0 });
+        svg.append(cold, hot, svgEl("path", { class: "e-fill", d: `M${x - 4.5} ${y + 2.5}L${x} ${y - 4}L${x + 4.5} ${y + 2.5}Z` }));
+        strings.push({ i, x, cold, hot, sw });
+      }
+      return (t) => {
+        strings.forEach(({ i, x, cold, hot }) => {
+          const ti = t - 0.15 - i * 0.05, amp = !isFinite(t) || ti < 0 ? 0 : 2.6 * Math.exp(-ti / 0.4);
+          let d = "";
+          for (let k = 0; k <= 24; k++) {
+            const u = k / 24, xx = x + (R - x) * u, y = yAt(i, xx) + (amp ? amp * Math.sin(Math.PI * u) * Math.cos(2 * Math.PI * (8 + i * 0.7) * ti) : 0);
+            d += `${k ? "L" : "M"}${xx.toFixed(1)} ${y.toFixed(1)}`;
+          }
+          cold.setAttribute("d", d); hot.setAttribute("d", d); hot.setAttribute("opacity", Math.min(1, amp / 1.2).toFixed(2));
+        });
+        return t < 0.15 + 0.05 * n + 1.8;
+      };
+    },
+    sao_truc(svg, w, h) {
+      const L = 12, R = w - 12, th = 18, top = h / 2 - th / 2 + 6, cy = top + th / 2, X = (f) => L + (R - L) * f;
+      svg.append(svgEl("rect", { class: "e-fill", x: L, y: top, width: R - L, height: th, rx: th / 2 }));
+      for (const f of [0.035, 0.45, 0.955]) svg.append(svgEl("path", { class: "e-line", "stroke-width": 1, d: `M${X(f)} ${top + 1}V${top + th - 1}M${X(f) + 3.5} ${top + 1}V${top + th - 1}` }));
+      svg.append(svgEl("ellipse", { class: "e-hole", cx: X(0.13), cy, rx: 6, ry: 4.2 }));   // embouchure
+      const holes = [0.56, 0.605, 0.65, 0.735, 0.78, 0.825].map((f) => {
+        const x = X(f);
+        svg.append(svgEl("ellipse", { class: "e-hole", cx: x, cy, rx: 4.6, ry: 3.4 }));
+        const glow = svgEl("ellipse", { class: "e-accent", cx: x, cy, rx: 4.6, ry: 3.4, opacity: 0 });
+        const air = svgEl("path", { class: "e-air", opacity: 0 });
+        svg.append(glow, air);
+        return { x, glow, air };
+      });
+      const breath = svgEl("path", { class: "e-air", opacity: 0 });
+      svg.append(breath);
+      const wisp = (x, y0, s, lean) => `M${x} ${y0}C${x + 5 * lean} ${y0 - 8 - 6 * s} ${x - 6 * lean} ${y0 - 14 - 10 * s} ${x + 2 * lean} ${y0 - 20 - 14 * s}`;
+      return (t) => {
+        const done = !isFinite(t);
+        // breath across the embouchure for the whole phrase
+        const bs = done ? 1 : clamp01(t / 1.9);
+        breath.setAttribute("d", wisp(X(0.13) - 3, cy - 5, bs, -1));
+        breath.setAttribute("opacity", done ? 0 : (0.8 * Math.sin(Math.PI * bs)).toFixed(2));
+        holes.forEach((hole, i) => {
+          const tk = 0.25 + (holes.length - 1 - i) * 0.2, dt = t - tk;   // uncovered from the far end: the scale rises
+          const g = done || dt < 0 ? 0 : Math.exp(-dt / 0.45), s = clamp01(dt / 1.0);
+          hole.glow.setAttribute("opacity", g.toFixed(2));
+          hole.air.setAttribute("d", wisp(hole.x, cy - 5, s, 1));
+          hole.air.setAttribute("opacity", done || dt < 0 ? 0 : (0.85 * (1 - s)).toFixed(2));
+        });
+        return t < 0.25 + 0.2 * holes.length + 1.2;
+      };
+    },
+  };
+
   // ------------------------------------------------------------------ canvas drawing
   function fit(cv) {
     const dpr = Math.min(2, window.devicePixelRatio || 1), w = cv.clientWidth, h = cv.clientHeight;
@@ -684,21 +800,29 @@
     const ctx = cv.getContext("2d"); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     return { ctx, w, h };
   }
-  // Gold leaf on lacquer: silence is the lacquer itself, energy rises through cinnabar into gold and eggshell.
-  function lut() {
+  // Gold leaf on lacquer: silence is the instrument's lacquer, energy rises through its pigment into gold and eggshell.
+  const LACQUER = {
+    dan_bau: { dark: [[42, 28, 24], [58, 32, 26], [140, 52, 34]], light: [[233, 231, 225], [218, 212, 200], [150, 60, 34], [42, 27, 22]] },
+    dan_tranh: { dark: [[27, 33, 41], [33, 45, 58], [56, 110, 134]], light: [[228, 231, 234], [207, 214, 220], [44, 100, 124], [19, 27, 35]] },
+    sao_truc: { dark: [[29, 36, 25], [38, 50, 30], [92, 118, 50]], light: [[230, 232, 222], [212, 215, 198], [76, 102, 38], [23, 30, 17]] },
+  };
+  const LUTS = {};
+  function lut(inst) {
+    const L = LACQUER[inst] || LACQUER.dan_bau, key = (inst || "dan_bau") + (lightNow() ? ":light" : ":dark");
+    if (LUTS[key]) return LUTS[key];
     const stops = lightNow()
-      ? [[0, [233, 231, 225]], [0.5, [218, 212, 200]], [0.7, [190, 148, 80]], [0.86, [150, 60, 34]], [1, [42, 27, 22]]]
-      : [[0, [42, 28, 24]], [0.5, [58, 32, 26]], [0.7, [140, 52, 34]], [0.86, [214, 160, 70]], [1, [246, 236, 214]]];
+      ? [[0, L.light[0]], [0.5, L.light[1]], [0.7, [190, 148, 80]], [0.86, L.light[2]], [1, L.light[3]]]
+      : [[0, L.dark[0]], [0.5, L.dark[1]], [0.7, L.dark[2]], [0.86, [214, 160, 70]], [1, [246, 236, 214]]];
     const out = new Uint8ClampedArray(256 * 3);
     for (let i = 0; i < 256; i++) {
       const x = i / 255; let k = 0; while (k < stops.length - 2 && x > stops[k + 1][0]) k++;
       const [x0, c0] = stops[k], [x1, c1] = stops[k + 1], t = (x - x0) / (x1 - x0);
       for (let j = 0; j < 3; j++) out[i * 3 + j] = c0[j] + (c1[j] - c0[j]) * t;
     }
-    return out;
+    return (LUTS[key] = out);
   }
-  function specImage(mel) {
-    const bytes = Uint8Array.from(atob(mel.data), (c) => c.charCodeAt(0)), L = lut();
+  function specImage(mel, inst) {
+    const bytes = Uint8Array.from(atob(mel.data), (c) => c.charCodeAt(0)), L = lut(inst);
     const off = document.createElement("canvas"); off.width = mel.cols; off.height = mel.rows;
     const ctx = off.getContext("2d"), img = ctx.createImageData(mel.cols, mel.rows);
     for (let r = 0; r < mel.rows; r++) for (let c = 0; c < mel.cols; c++) {
@@ -709,7 +833,7 @@
     return off;
   }
   function retheme() {
-    $$(".cell").forEach((c) => { c._img = specImage(c._c.analysis.mel); drawCell(c); });
+    $$(".cell").forEach((c) => { c._img = specImage(c._c.analysis.mel, c._take.instrument); drawCell(c); });
     drawStrings();
   }
   function yForHz(hz, freqs, top, h) {
@@ -726,7 +850,8 @@
     const { ctx, w, h } = fit($(".cell-canvas", cell));
     const waveH = 26, specTop = waveH + 4, specH = h - specTop;
     const prog = audio.duration ? audio.currentTime / audio.duration : 0;
-    const laneColor = getComputedStyle(cell).getPropertyValue("--lane").trim();
+    const cs = getComputedStyle(cell), V = (n) => cs.getPropertyValue(n).trim();
+    const laneColor = V("--lane");
     ctx.clearRect(0, 0, w, h);
 
     // waveform envelope; the played part takes the lane colour
@@ -735,7 +860,7 @@
       const i0 = Math.floor((i / bars) * peaks.length), i1 = Math.max(i0 + 1, Math.floor(((i + 1) / bars) * peaks.length));
       let p = 0; for (let k = i0; k < i1; k++) p = Math.max(p, peaks[k]);
       const bh = Math.max(1, (p / maxP) * mid);
-      ctx.fillStyle = (i + 0.5) / bars <= prog ? laneColor : css("--rule-2");
+      ctx.fillStyle = (i + 0.5) / bars <= prog ? laneColor : V("--rule-2");
       ctx.fillRect(i * bw, mid - bh, Math.max(1, bw - 1), bh * 2);
     }
 
@@ -749,7 +874,7 @@
       const dur = a.duration, target = cell._g.key === "lora" && !cell.classList.contains("blind") ? cell._take.f0_target : null;
       ctx.lineJoin = "round"; ctx.lineCap = "round";
       if (target) {
-        ctx.setLineDash([6, 4]); ctx.lineWidth = 2; ctx.strokeStyle = css("--son"); ctx.beginPath();
+        ctx.setLineDash([6, 4]); ctx.lineWidth = 2; ctx.strokeStyle = V("--accent"); ctx.beginPath();
         target.forEach((hz, i) => { const x = (i / 50 / dur) * w, y = yForHz(hz, freqs, specTop, specH); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
         ctx.stroke(); ctx.setLineDash([]);
       }
@@ -762,7 +887,7 @@
         });
         ctx.stroke();
       };
-      trace(4.5, css("--halo")); trace(2, css("--ink"));
+      trace(4.5, V("--halo")); trace(2, V("--ink"));
     }
     // 3. While playing, the leaf just behind the playhead catches the light and fades back.
     if (!audio.paused && prog > 0 && !reducedMotion.matches) {
@@ -779,26 +904,26 @@
     ctx.restore();
     if (rv < 1 && edge > 0) {   // the leaf's leading edge
       const g = ctx.createLinearGradient(edge - 18, 0, edge, 0);
-      g.addColorStop(0, "rgba(0,0,0,0)"); g.addColorStop(1, css("--gold"));
+      g.addColorStop(0, "rgba(0,0,0,0)"); g.addColorStop(1, V("--gold"));
       ctx.fillStyle = g; ctx.fillRect(Math.max(0, edge - 18), specTop, Math.min(18, edge), specH);
-      ctx.fillStyle = css("--egg"); ctx.fillRect(edge - 1, specTop, 1.5, specH);
+      ctx.fillStyle = V("--egg"); ctx.fillRect(edge - 1, specTop, 1.5, specH);
     }
-    ctx.font = `11px ${css("--font")}`; ctx.textBaseline = "middle"; ctx.textAlign = "left";
+    ctx.font = `11px ${V("--font")}`; ctx.textBaseline = "middle"; ctx.textAlign = "left";
     let lastY = Infinity;
     for (const f of [500, 1000, 2000, 4000]) {
       const y = yForHz(f, freqs, specTop, specH), label = f >= 1000 ? `${f / 1000} kHz` : `${f} Hz`;
       if (lastY - y < 18 || y > specTop + specH - 8) continue;
       lastY = y;
-      ctx.fillStyle = css("--halo"); ctx.fillRect(3, y - 8, ctx.measureText(label).width + 8, 16);
-      ctx.fillStyle = css("--ink-2"); ctx.fillText(label, 7, y);
+      ctx.fillStyle = V("--halo"); ctx.fillRect(3, y - 8, ctx.measureText(label).width + 8, 16);
+      ctx.fillStyle = V("--ink-2"); ctx.fillText(label, 7, y);
     }
     if (prog > 0) { ctx.fillStyle = laneColor; ctx.fillRect(prog * w - 1, 0, 2, h); }
 
-    ctx.font = `600 12px ${css("--font")}`;
+    ctx.font = `600 12px ${V("--font")}`;
     const tag = (text, x, y, color) => {   // a small label box kept inside the spectrogram
       const tw = ctx.measureText(text).width + 12, th = 20;
       const bx = x + 10 + tw > w ? x - 10 - tw : x + 10, by = Math.min(Math.max(specTop + 2, y - th - 4), specTop + specH - th - 2);
-      ctx.fillStyle = css("--halo"); ctx.fillRect(bx, by, tw, th);
+      ctx.fillStyle = V("--halo"); ctx.fillRect(bx, by, tw, th);
       ctx.fillStyle = color; ctx.textBaseline = "middle"; ctx.textAlign = "left"; ctx.fillText(text, bx + 6, by + th / 2 + 0.5);
     };
     // The note sounding under the playhead, read from the measured pitch track.
@@ -808,23 +933,23 @@
       for (let k = 0; k <= 3 && hz == null; k++) hz = a.f0_track[fi - k] ?? a.f0_track[fi + k] ?? null;
       if (hz) {
         const x = prog * w, y = yForHz(hz, freqs, specTop, specH);
-        ctx.beginPath(); ctx.arc(x, y, 4, 0, Math.PI * 2); ctx.fillStyle = css("--ink"); ctx.fill();
-        ctx.lineWidth = 2; ctx.strokeStyle = css("--halo"); ctx.stroke();
-        tag(noteLabel(hz), x, y, css("--ink"));
+        ctx.beginPath(); ctx.arc(x, y, 4, 0, Math.PI * 2); ctx.fillStyle = V("--ink"); ctx.fill();
+        ctx.lineWidth = 2; ctx.strokeStyle = V("--halo"); ctx.stroke();
+        tag(noteLabel(hz), x, y, V("--ink"));
       }
     }
     // Hover: time, frequency and nearest note under the cursor.
     const hv = cell._hover;
     if (hv && rv === 1) {
       ctx.save();
-      ctx.setLineDash([3, 3]); ctx.lineWidth = 1; ctx.strokeStyle = css("--ink-2");
+      ctx.setLineDash([3, 3]); ctx.lineWidth = 1; ctx.strokeStyle = V("--ink-2");
       ctx.beginPath(); ctx.moveTo(hv.x + 0.5, 0); ctx.lineTo(hv.x + 0.5, h);
       const inSpec = hv.y >= specTop;
       if (inSpec) { ctx.moveTo(0, hv.y + 0.5); ctx.lineTo(w, hv.y + 0.5); }
       ctx.stroke(); ctx.restore();
       const t = (hv.x / w) * a.duration;
       const f0 = inSpec ? hzForY(hv.y, freqs, specTop, specH) : null, f = f0 > 30 ? f0 : null;   // mel bin 0 is 0 Hz
-      tag(`${num(t, 2)} s` + (f ? `, ${Math.round(f)} Hz, gần ${noteLabel(f)}` : ""), hv.x, inSpec ? hv.y : specTop + 22, css("--ink-2"));
+      tag(`${num(t, 2)} s` + (f ? `, ${Math.round(f)} Hz, gần ${noteLabel(f)}` : ""), hv.x, inSpec ? hv.y : specTop + 22, V("--ink-2"));
     }
   }
   function hzForY(y, freqs, top, h) {
@@ -834,7 +959,13 @@
 
   $("#overlay").addEventListener("change", () => $$(".cell").forEach(drawCell));
   let rafResize;
-  new ResizeObserver(() => { cancelAnimationFrame(rafResize); rafResize = requestAnimationFrame(() => { drawStrings(); $$(".cell").forEach(drawCell); }); }).observe(document.body);
+  new ResizeObserver(() => {
+    cancelAnimationFrame(rafResize);
+    rafResize = requestAnimationFrame(() => {
+      drawStrings(); $$(".cell").forEach(drawCell);
+      if (emblemEl.clientWidth !== emblemW) drawEmblem(false);
+    });
+  }).observe(document.body);
 
   // ------------------------------------------------------------------ history
   function renderHistory() {

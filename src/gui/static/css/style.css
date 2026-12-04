@@ -1,12 +1,10 @@
 /* MusicGen-VN Studio — "sơn mài"
-   Lacquer ground (sơn then), eggshell text (vỏ trứng), cinnabar (son) for the fine-tuned model and the one action,
-   gold leaf (vàng thếp) reserved for audio itself: spectrograms and measured pitch, silver leaf (bạc) for the base model.
+   Lacquer ground (sơn then), eggshell text (vỏ trứng), the instrument's own pigment (--accent) for the fine-tuned model
+   and the one action, gold leaf (vàng thếp) reserved for audio itself: spectrograms and measured pitch, silver leaf (bạc)
+   for the base model, cinnabar (--son) for errors.
    The light variant is silver-leaf paper with the same pigments. */
 
 :root {
-  --ground: #1f1512;
-  --panel: #2a1c18;
-  --panel-2: #35241f;
   --ink: #efe5d2;
   --ink-2: #c3b39b;
   --ink-3: #8f7f6c;
@@ -17,15 +15,10 @@
   --gold: #d9ab4f;
   --silver: #a3aca7;
   --egg: #efe5d2;
-  --on-son: #fbf3e6;
-  --halo: rgba(31, 21, 18, .82);
   --font: "Be Vietnam Pro", "Segoe UI", system-ui, sans-serif;
   color-scheme: dark;
 }
 :root[data-theme="light"] {
-  --ground: #dcdad3;
-  --panel: #e9e7e1;
-  --panel-2: #f2f0eb;
   --ink: #2a1b16;
   --ink-2: #57463d;
   --ink-3: #85766c;
@@ -36,9 +29,36 @@
   --gold: #946d18;
   --silver: #5c6763;
   --egg: #6f5f54;
-  --on-son: #fbf3e6;
-  --halo: rgba(242, 240, 235, .86);
   color-scheme: light;
+}
+
+/* Each instrument lacquers the page in its own material. Ink, gold (audio) and silver (base model) stay fixed;
+   the ground and the accent (fine-tuned model, the one action) change.
+   đàn bầu: sơn son on brown-black then; đàn tranh: xà cừ (mother-of-pearl inlay) on blue-black;
+   sáo trúc: young bamboo on green-black. --son stays cinnabar everywhere: it means "error / off target". */
+:root, [data-inst="dan_bau"] {
+  --ground: #1f1512; --panel: #2a1c18; --panel-2: #35241f;
+  --accent: #cf4a30; --accent-soft: rgba(207, 74, 48, .16); --on-accent: #fbf3e6; --halo: rgba(31, 21, 18, .82);
+}
+[data-inst="dan_tranh"] {
+  --ground: #13171d; --panel: #1b2129; --panel-2: #242b35;
+  --accent: #74b4c8; --accent-soft: rgba(116, 180, 200, .15); --on-accent: #0f1820; --halo: rgba(19, 23, 29, .82);
+}
+[data-inst="sao_truc"] {
+  --ground: #151a12; --panel: #1d2419; --panel-2: #272f21;
+  --accent: #97b25a; --accent-soft: rgba(151, 178, 90, .15); --on-accent: #131a0d; --halo: rgba(21, 26, 18, .82);
+}
+:root[data-theme="light"], [data-theme="light"] [data-inst="dan_bau"] {
+  --ground: #dcdad3; --panel: #e9e7e1; --panel-2: #f2f0eb;
+  --accent: #a8361f; --accent-soft: rgba(168, 54, 31, .12); --on-accent: #fbf3e6; --halo: rgba(242, 240, 235, .86);
+}
+:root[data-theme="light"][data-inst="dan_tranh"], [data-theme="light"] [data-inst="dan_tranh"] {
+  --ground: #d5d9dc; --panel: #e4e7ea; --panel-2: #eef0f2;
+  --accent: #2c6a84; --accent-soft: rgba(44, 106, 132, .12); --on-accent: #f3f8fa; --halo: rgba(238, 240, 242, .86);
+}
+:root[data-theme="light"][data-inst="sao_truc"], [data-theme="light"] [data-inst="sao_truc"] {
+  --ground: #d8dacd; --panel: #e6e8de; --panel-2: #f0f1e9;
+  --accent: #52702a; --accent-soft: rgba(82, 112, 42, .12); --on-accent: #f6f8ef; --halo: rgba(240, 241, 233, .86);
 }
 
 * { box-sizing: border-box; }
@@ -52,6 +72,9 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 [hidden] { display: none !important; }
+body, .cell, .chip, .go, .seg button, .prompt-mirror, .strings-wrap, .inst-tab {
+  transition-property: background-color, color, border-color, outline-color; transition-duration: .45s; transition-timing-function: ease;
+}
 button { font: inherit; color: inherit; cursor: pointer; }
 :focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; border-radius: 4px; }
 h2, h3, h4 { margin: 0; font-weight: 600; }
@@ -86,10 +109,20 @@ code { font: inherit; color: var(--ink-2); }
   border: 0; background: none; padding: 0;
   font-size: clamp(34px, 6.3vw, 88px); line-height: 1.12; letter-spacing: -.04em;
   font-weight: 300; color: var(--ink-3);
-  transition: color .2s;
 }
 .inst-tab:hover { color: var(--ink-2); }
-.inst-tab[aria-selected="true"] { color: var(--ink); font-weight: 800; }
+.inst-tab[aria-selected="true"] { color: var(--accent); font-weight: 800; }
+/* the instrument's emblem: one drawing per instrument, played once when it is chosen */
+.emblem { display: block; width: 100%; height: 76px; margin: 6px 0 14px; overflow: visible; }
+.emblem .e-line { fill: none; stroke: var(--ink-3); stroke-linecap: round; }
+.emblem .e-hot { fill: none; stroke: var(--accent); stroke-linecap: round; }
+.emblem .e-fill { fill: var(--panel-2); stroke: var(--ink-3); stroke-width: 1; }
+.emblem .e-accent { fill: var(--accent); }
+.emblem .e-gold { fill: var(--gold); }
+.emblem .e-hole { fill: var(--ground); stroke: var(--ink-3); stroke-width: 1; }
+.emblem .e-hole.open { fill: var(--accent); stroke: var(--accent); }
+.emblem .e-air { fill: none; stroke: var(--accent); stroke-linecap: round; stroke-width: 1.6; }
+.emblem text { fill: var(--ink-3); font: 400 11.5px var(--font); }
 .inst-about { margin: 10px 0 0; max-width: 64ch; color: var(--ink-2); font-size: 16px; }
 
 /* ---------- segmented controls + chips ---------- */
@@ -116,7 +149,7 @@ code { font: inherit; color: var(--ink-2); }
   padding: 5px 14px; font-size: 14px; color: var(--ink-2);
 }
 .chip:hover:not(:disabled) { color: var(--ink); border-color: var(--ink-2); }
-.chip[aria-pressed="true"] { background: var(--son); border-color: var(--son); color: var(--on-son); font-weight: 500; }
+.chip[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 500; }
 .chip:disabled { opacity: .4; cursor: not-allowed; }
 .caption-note { margin-top: 16px; max-width: 70ch; }
 
@@ -142,7 +175,7 @@ textarea:focus { outline: none; border-color: var(--gold); }
 }
 .prompt-mirror mark { color: transparent; background: transparent; border-radius: 3px; animation: phrase-in 2.4s ease-out; }
 @keyframes phrase-in {
-  0%, 30% { background: color-mix(in srgb, var(--son) 45%, transparent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--son) 45%, transparent); }
+  0%, 30% { background: color-mix(in srgb, var(--accent) 45%, transparent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent); }
   100% { background: transparent; box-shadow: 0 0 0 2px transparent; }
 }
 .hint { font-size: 13px; color: var(--ink-3); line-height: 1.55; margin: 0; max-width: 78ch; }
@@ -157,11 +190,11 @@ textarea:focus { outline: none; border-color: var(--gold); }
 .field { display: grid; gap: 8px; margin: 0; padding: 0; border: 0; min-width: 0; }
 .field-label { font-size: 14px; color: var(--ink-3); padding: 0; }
 .checks label { display: flex; gap: 10px; align-items: center; font-size: 14.5px; cursor: pointer; }
-.checks input { accent-color: var(--son); width: 16px; height: 16px; margin: 0; }
+.checks input { accent-color: var(--accent); width: 16px; height: 16px; margin: 0; }
 .checks label.off { color: var(--ink-3); cursor: not-allowed; }
 .go {
   border: 0; border-radius: 10px; padding: 16px 24px;
-  background: var(--son); color: var(--on-son);
+  background: var(--accent); color: var(--on-accent);
   font-size: 19px; font-weight: 600; letter-spacing: -.01em;
   transition: transform .1s, filter .15s;
 }
@@ -188,11 +221,11 @@ textarea:focus { outline: none; border-color: var(--gold); }
 .strings .bridge { fill: var(--panel-2); stroke: var(--ink-3); stroke-width: 1; }
 .strings .lbl { fill: var(--ink-2); font: 600 13px var(--font); text-anchor: middle; }
 .strings .lbl-sub { fill: var(--ink-3); font: 400 10.5px var(--font); text-anchor: middle; }
-.strings .on .str { stroke: var(--son); }
+.strings .on .str { stroke: var(--accent); }
 .strings .on .bridge { fill: var(--gold); stroke: var(--gold); }
 .strings .on .lbl { fill: var(--ink); }
-.strings .glide { fill: none; stroke: var(--son); stroke-width: 2; stroke-dasharray: 6 5; }
-.strings .glide-head { fill: var(--son); }
+.strings .glide { fill: none; stroke: var(--accent); stroke-width: 2; stroke-dasharray: 6 5; }
+.strings .glide-head { fill: var(--accent); }
 .strings.free .str, .strings.free .bridge, .strings.free .lbl, .strings.free .lbl-sub { opacity: .45; }
 .str-g .str { transform-box: fill-box; }
 .str-g.pluck .str { animation: pluck .5s ease-out; }
@@ -227,7 +260,7 @@ input[type="range"]::-moz-range-thumb { width: 14px; height: 14px; border-radius
 .col-head { padding: 0 2px 2px; border-bottom: 2px solid var(--lane); }
 .col-head h3 { font-size: 16px; }
 .col-head p { margin: 2px 0 6px; font-size: 13px; color: var(--ink-3); }
-.cell, .col-head { --lane: var(--son); }
+.cell, .col-head { --lane: var(--accent); }
 [data-key="base"] { --lane: var(--silver); }
 [data-key="real"] { --lane: var(--egg); }
 .cell { background: var(--panel); border-radius: 4px; padding: 10px 12px 12px; min-width: 0; outline: 1px solid transparent; transition: outline-color .15s; }
@@ -272,9 +305,9 @@ input[type="range"]::-moz-range-thumb { width: 14px; height: 14px; border-radius
 .legend { display: flex; gap: 10px 24px; flex-wrap: wrap; align-items: center; padding-top: 14px; margin-top: 14px; border-top: 1px solid var(--rule); font-size: 13.5px; color: var(--ink-2); }
 .legend svg { width: 24px; height: 8px; vertical-align: middle; margin-right: 8px; }
 .lg-meas { stroke: var(--ink); stroke-width: 3; }
-.lg-target { stroke: var(--son); stroke-width: 2; stroke-dasharray: 5 3; }
+.lg-target { stroke: var(--accent); stroke-width: 2; stroke-dasharray: 5 3; }
 .legend label { margin-left: auto; display: inline-flex; gap: 8px; align-items: center; cursor: pointer; }
-.legend input { accent-color: var(--son); }
+.legend input { accent-color: var(--accent); }
 
 .pending { margin-top: 24px; max-width: 980px; }
 .pending-time { margin: 0 0 12px; font-size: 15px; }
