@@ -3,8 +3,8 @@ model_engine.py — Inference engine for MusicGen-VN Web Studio.
 
 Supports two checkpoint architectures, detected automatically:
 
-- run3 (preferred, `checkpoints/run3/musicgen_vn_lora_best.pt` + `.json`): rebuilt from the JSON config
-  saved by `notebooks/run3_lora_f0_v3.ipynb` — LoRA on the configured target modules/rank (alpha = 2r),
+- run3 layout (used by run3, run4, run5a; `checkpoints/<run>/musicgen_vn_lora_best.pt` + `.json`): rebuilt from
+  the JSON config saved by the training notebook — LoRA on the configured target modules/rank (alpha = 2r),
   `F0Conditioner` (3×Conv1D+GELU+LayerNorm) as PEFT `modules_to_save`, FiLM on every decoder layer plus
   pitch tokens appended to the cross-attention memory. "No pitch target" = all-zero grid (as in training).
 - run2 (legacy, `checkpoints/musicgen_vn_lora.pt`): `F0TrajectoryEncoder` + LoRA r=16 on q/k/v, FiLM only.
@@ -20,7 +20,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, Optional, Sequence, Tuple, Union
+from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
 import numpy as np
 
@@ -31,10 +31,10 @@ FRAME_RATE = 50          # EnCodec 32 kHz -> 50 frames / second
 
 
 def resolve_checkpoint() -> Path:
-    """MUSICGEN_VN_CKPT (file) > checkpoints/run4/… > checkpoints/run3/… > checkpoints/musicgen_vn_lora.pt (run2)."""
+    """MUSICGEN_VN_CKPT (file) > checkpoints/run5a/… > run4 > run3 > checkpoints/musicgen_vn_lora.pt (run2)."""
     if os.environ.get("MUSICGEN_VN_CKPT"):
         return Path(os.environ["MUSICGEN_VN_CKPT"])
-    for run in ("run4", "run3"):
+    for run in ("run5a", "run4", "run3"):
         candidate = CHECKPOINT_DIR / run / "musicgen_vn_lora_best.pt"
         if candidate.exists():
             return candidate
@@ -70,8 +70,8 @@ def load_arch_config(ckpt: Path) -> Dict[str, Any]:
     if meta.exists():
         data = json.loads(meta.read_text(encoding="utf-8"))
         cfg = data.get("config", {})
-        # run3 và run4 dùng cùng kiến trúc F0Conditioner; run4 chỉ khác dữ liệu và tăng cường.
-        if data.get("run") in ("run3", "run4") or "lora_target_modules" in data:
+        # run3, run4, run5a dùng cùng kiến trúc F0Conditioner; chỉ khác dữ liệu, tăng cường, số epoch.
+        if data.get("run") in ("run3", "run4", "run5a") or "lora_target_modules" in data:
             rank = int(cfg["LORA_R"])
             return {"arch": "run3", "run": data.get("run", "run3"), "LORA_R": rank,
                     "LORA_ALPHA": int(data.get("lora_alpha", 2 * rank)),
@@ -81,7 +81,8 @@ def load_arch_config(ckpt: Path) -> Dict[str, Any]:
                     "F0_TOKEN_STRIDE": int(cfg.get("F0_TOKEN_STRIDE", 4)), "F0_LOOKAHEAD": int(cfg.get("F0_LOOKAHEAD", 0)),
                     "F0_SPLINE_MAX_GAP": int(cfg.get("F0_SPLINE_MAX_GAP", 0)),
                     "TEMPERATURE": cfg.get("TEMPERATURE"), "TOP_P": cfg.get("TOP_P"),
-                    "GUIDANCE_SCALE": cfg.get("GUIDANCE_SCALE")}
+                    "GUIDANCE_SCALE": cfg.get("GUIDANCE_SCALE"),
+                    "DATASET_REVISION": cfg.get("HF_DATASET_REVISION")}
     return dict(RUN2_DEFAULTS)
 
 
@@ -294,17 +295,22 @@ class MusicGenVNEngine:
     def _pick_device(self):
         import torch
 
+        mps_ok = getattr(torch.backends, "mps", None) is not None and torch.backends.mps.is_available()
         forced = os.environ.get("MUSICGEN_VN_DEVICE", "").strip().lower()
-        if forced in ("cpu", "cuda"):
-            if forced == "cuda" and not torch.cuda.is_available():
+        if forced in ("cpu", "cuda", "mps"):
+            if (forced == "cuda" and not torch.cuda.is_available()) or (forced == "mps" and not mps_ok):
                 forced = "cpu"
             dev = torch.device(forced)
         elif torch.cuda.is_available():
             free_b, _ = torch.cuda.mem_get_info(0)
             # musicgen-small in fp16 needs ~1.2 GB peak; below ~1.3 GB free use CPU.
             dev = torch.device("cuda") if free_b / 1024 ** 3 >= 1.3 else torch.device("cpu")
+        elif mps_ok:
+            # Apple Silicon (đo trên M2 Pro): ~5 s cho 4 s âm thanh, 4 bản một lượt ~8 s; CPU ~22 s cho 1 bản.
+            dev = torch.device("mps")
         else:
             dev = torch.device("cpu")
+        # fp16 chỉ trên CUDA; MPS giữ fp32 (fp16 nhanh hơn ~20% nhưng chưa kiểm chất lượng).
         dtype = torch.float16 if dev.type == "cuda" else torch.float32
         return dev, dtype
 
@@ -376,7 +382,8 @@ class MusicGenVNEngine:
         self.model, self.processor, self._f0_attr = model, processor, attr
         self.device, self.dtype = device, dtype
         self.sampling_rate = int(model.config.audio_encoder.sampling_rate)
-        self.status.device = str(device) + (f" ({torch.cuda.get_device_name(0)})" if device.type == "cuda" else "")
+        self.status.device = str(device) + (f" ({torch.cuda.get_device_name(0)})" if device.type == "cuda"
+                                            else " (Apple GPU)" if device.type == "mps" else "")
         self.status.dtype = str(dtype).replace("torch.", "")
         self.status.has_f0_encoder = has_f0
         self.status.lora_tensors = sum(1 for k in state if "lora_" in k)
@@ -410,9 +417,10 @@ class MusicGenVNEngine:
             return module(grid_t, lookahead=a["F0_LOOKAHEAD"])
         return module(grid_t)
 
-    def generate(
+    def generate_batch(
         self,
         prompt: str,
+        n: int = 1,
         *,
         use_lora: bool = True,
         duration: float = 4.0,
@@ -422,12 +430,16 @@ class MusicGenVNEngine:
         top_k: Optional[int] = 250,
         seed: int = 0,
         target_f0: F0Spec = None,
-    ) -> Tuple[np.ndarray, int, float]:
-        """Return (audio float32 mono, sample_rate, elapsed_seconds)."""
+    ) -> Tuple[List[np.ndarray], int, float]:
+        """n samples of one prompt in one batch. Return ([audio float32 mono] * n, sample_rate, elapsed_seconds).
+
+        Sample i depends on the whole batch (one seed per call), so (seed, n, i) reproduces a clip, not (seed, i).
+        """
         import torch
 
         self.ensure_loaded()
         model, processor = self.model, self.processor
+        n = max(1, int(n))
         frames = int(round(duration * FRAME_RATE))
         max_tokens = frames + model.config.decoder.num_codebooks - 1   # + (K-1) delay steps
 
@@ -435,13 +447,14 @@ class MusicGenVNEngine:
             t0 = time.perf_counter()
             _clear_f0(model)
             try:
-                # run3 was trained with "no target" = zero grid, so it always gets conditioning;
-                # run2 only when a target is given (it never saw a zero grid).
+                # run3 layout was trained with "no target" = zero grid, so it always gets conditioning;
+                # run2 only when a target is given (it never saw a zero grid). The hooks repeat the (1, T, H)
+                # conditioning over the batch (and over CFG's doubled batch).
                 if use_lora and self.status.has_f0_encoder and (self.arch["arch"] == "run3" or target_f0 is not None):
                     with torch.no_grad():
                         film, tokens = self._conditioning(target_f0, frames)
                     _set_f0(model, film, tokens)
-                inputs = processor(text=[prompt], padding=True, return_tensors="pt").to(self.device)
+                inputs = processor(text=[prompt] * n, padding=True, return_tensors="pt").to(self.device)
                 torch.manual_seed(int(seed))
                 if self.device.type == "cuda":
                     torch.cuda.manual_seed_all(int(seed))
@@ -461,10 +474,17 @@ class MusicGenVNEngine:
                 _clear_f0(model)
             elapsed = time.perf_counter() - t0
 
-        audio = audio_values[0, 0].detach().float().cpu().numpy()
         target = int(round(duration * self.sampling_rate))
-        audio = audio[:target] if len(audio) >= target else np.pad(audio, (0, target - len(audio)))
-        return audio.astype(np.float32), self.sampling_rate, elapsed
+        clips = []
+        for audio in audio_values[:, 0].detach().float().cpu().numpy():
+            audio = audio[:target] if len(audio) >= target else np.pad(audio, (0, target - len(audio)))
+            clips.append(audio.astype(np.float32))
+        return clips, self.sampling_rate, elapsed
+
+    def generate(self, prompt: str, **kwargs) -> Tuple[np.ndarray, int, float]:
+        """One sample. Return (audio float32 mono, sample_rate, elapsed_seconds)."""
+        clips, sr, elapsed = self.generate_batch(prompt, 1, **kwargs)
+        return clips[0], sr, elapsed
 
 
 ENGINE = MusicGenVNEngine()

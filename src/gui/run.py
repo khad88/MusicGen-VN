@@ -1,14 +1,18 @@
 """
 run.py — Launcher for MusicGen-VN Web Studio.
 
-    .venv/Scripts/python src/gui/run.py            # http://localhost:7860
-    PORT=8000 MUSICGEN_VN_DEVICE=cpu .venv/Scripts/python src/gui/run.py
+    .venv/bin/python src/gui/run.py                # macOS/Linux, http://localhost:7860
+    .venv/Scripts/python src/gui/run.py            # Windows
+    PORT=8000 MUSICGEN_VN_DEVICE=cpu .venv/bin/python src/gui/run.py
 
 Env vars:
   PORT                   (default 7860)
   HOST                   (default 127.0.0.1)
-  MUSICGEN_VN_DEVICE     cpu | cuda   (default: cuda in fp16 if >=1.3 GB VRAM free, else cpu)
-  MUSICGEN_VN_CKPT_DIR   folder holding musicgen_vn_lora.pt (default: <repo>/checkpoints)
+  MUSICGEN_VN_DEVICE     cpu | cuda | mps   (default: cuda fp16 if >=1.3 GB VRAM free, else mps on Apple Silicon, else cpu)
+  MUSICGEN_VN_CKPT       checkpoint file (default: checkpoints/run5a/, then run4/, run3/ musicgen_vn_lora_best.pt)
+  MUSICGEN_VN_CKPT_DIR   folder holding the run folders (default: <repo>/checkpoints)
+  MUSICGEN_VN_REF_DIR    dataset export with test/metadata.jsonl for the real reference clips
+                         (default: data/hf_snapshot/<checkpoint's dataset revision, 7 chars>)
 """
 from __future__ import annotations
 

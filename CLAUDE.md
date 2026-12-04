@@ -21,17 +21,22 @@ Code is split across two places:
 
 `src/gui/` is the "Web Studio" (FastAPI + vanilla JS, not Gradio as the planning docs say). It runs the
 **real** checkpoint. `src/gui/model_engine.py` supports two architectures: it prefers
-`checkpoints/run4/musicgen_vn_lora_best.pt`, then `checkpoints/run3/...`, and rebuilds it from the sibling `.json` written by
-`notebooks/run4_lora_f0_pitchshift.ipynb` / `run3_lora_f0_v3.ipynb` (same architecture) (LoRA target regex + rank, `F0Conditioner` with FiLM + cross-attention pitch
+`checkpoints/run5a/musicgen_vn_lora_best.pt`, then `run4/`, then `run3/`, and rebuilds it from the sibling `.json` written by
+`notebooks/run5_lora_f0_newdata.ipynb` / `run4_lora_f0_pitchshift.ipynb` / `run3_lora_f0_v3.ipynb` (same architecture) (LoRA target regex + rank, `F0Conditioner` with FiLM + cross-attention pitch
 tokens, semitone grid, zero grid = "no pitch target"); otherwise it falls back to the run2 layout
 (`checkpoints/musicgen_vn_lora.pt`: `F0TrajectoryEncoder` + LoRA r=16 on q/k/v, FiLM only). `MUSICGEN_VN_CKPT`
 overrides the file. If a notebook's architecture changes, update `model_engine.py` to match or the checkpoint
 load fails loudly (strict unexpected/missing-key checks). There is no synthetic-audio fallback by design.
 **Sampling matters:** use MusicGen's defaults (temperature 1.0, top-k 250, no top-p). The proposal's T=0.85 +
 top-p 0.92 (also used by run2 and the first run3 runs) drives the LoRA model into silent codes: −16 dB decay
-and 13% near-silent frames on the run3 checkpoint, vs +0.2 dB / 0% with the defaults. Run with `.venv/Scripts/python src/gui/run.py` (http://localhost:7860;
-`MUSICGEN_VN_DEVICE=cpu|cuda` to force a device; default is CUDA fp16 when ≥1.3 GB VRAM is free). Generated
-WAVs go to `outputs/studio/`; A/B mode also serves the notebook's `outputs/lora_inference/*_real_ref.wav`.
+and 13% near-silent frames on the run3 checkpoint, vs +0.2 dB / 0% with the defaults. Run with `.venv/bin/python src/gui/run.py`
+(`.venv/Scripts/python` on Windows; http://localhost:7860; `MUSICGEN_VN_DEVICE=cpu|cuda|mps` to force a device; default is
+CUDA fp16 when ≥1.3 GB VRAM is free, else MPS fp32 on Apple Silicon, else CPU). The UI builds prompts from the `captions_en`
+phrase vocabulary, generates 1–4 variants per batch (optionally the same number from the base model) and lays them next to
+real clips from the **test split** of `data/hf_snapshot/<checkpoint's dataset revision>/` (`MUSICGEN_VN_REF_DIR` overrides;
+no snapshot of that revision → no real clips, never another revision's test split). Pitch targeting is shown as
+experimental, and the measured results per run are hard-coded in `app.py:RUN_FACTS` (copied from
+`PROPOSAL_VS_IMPLEMENTATION.md`; add an entry when a new run becomes the default). Generated WAVs go to `outputs/studio/`.
 Don't assume other files mentioned in the planning docs exist; verify first.
 
 ### Planning docs vs. reality — read this before trusting any spec number

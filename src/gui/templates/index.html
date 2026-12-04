@@ -4,9 +4,10 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>MusicGen-VN Studio</title>
+  <link rel="icon" href="data:," />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@300;400;500;600;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/static/css/style.css" />
   <script src="/static/js/app.js" defer></script>
 </head>
@@ -17,91 +18,94 @@
     <p class="wordmark">MusicGen-VN <span>Studio</span></p>
     <div class="topbar-right">
       <p class="status" id="status" data-state="idle"><span class="status-dot" aria-hidden="true"></span><span id="statusText">Đang kết nối tới server…</span></p>
-      <button type="button" class="theme-btn" id="themeBtn" aria-label="Đổi giao diện sáng hoặc tối">
+      <button type="button" class="theme-btn" id="themeBtn" aria-label="Đổi nền sáng hoặc tối">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/></svg>
       </button>
     </div>
   </header>
 
   <main>
-    <!-- Instrument: the headline of the page -->
     <section class="instruments" aria-label="Nhạc cụ">
-      <div class="inst-tabs" id="instTabs" role="tablist"></div>
-      <p class="inst-desc" id="instDesc"></p>
+      <div class="inst-tabs" id="instTabs" role="tablist" aria-label="Chọn nhạc cụ"></div>
+      <p class="inst-about" id="instAbout"></p>
     </section>
 
-    <!-- Pitch: đàn tranh strings, one per pentatonic note -->
-    <section class="pitch" aria-labelledby="pitchTitle">
-      <div class="pitch-head">
-        <h2 id="pitchTitle">Cao độ</h2>
-        <div class="seg seg-small" id="f0Seg" role="radiogroup" aria-label="Cách đặt cao độ">
-          <button type="button" role="radio" data-f0="none">Để mô hình tự chọn</button>
-          <button type="button" role="radio" data-f0="note">Giữ một nốt</button>
-          <button type="button" role="radio" data-f0="glide">Luyến hai nốt</button>
-          <button type="button" role="radio" data-f0="vibrato">Rung</button>
+    <section class="compose" aria-labelledby="describeTitle">
+      <div class="describe">
+        <h2 id="describeTitle">Tiếng đàn bạn muốn nghe</h2>
+        <div class="groups" id="groups"></div>
+        <p class="hint caption-note" id="captionNote" hidden></p>
+
+        <div class="prompt">
+          <div class="prompt-head">
+            <label for="prompt">Câu gửi cho mô hình</label>
+            <button type="button" class="link" id="rebuildPrompt" hidden>Ghép lại từ lựa chọn</button>
+          </div>
+          <textarea id="prompt" rows="2" maxlength="400" spellcheck="false"></textarea>
+          <p class="hint">Câu tiếng Anh, ghép từ đúng các cụm từ mô hình đã gặp lúc huấn luyện. Bạn có thể sửa tay, nhưng bộ mã hóa T5 không đọc được dấu tiếng Việt.</p>
         </div>
       </div>
-      <div class="strings-wrap">
-        <svg class="strings" id="strings" role="listbox" tabindex="0" aria-label="Dây đàn, mỗi dây một nốt ngũ cung. Dùng phím mũi tên để đổi nốt."></svg>
-        <p class="strings-veil" id="stringsVeil">Mô hình tự chọn cao độ. Bấm một dây để đặt nốt.</p>
-      </div>
-      <p class="pitch-readout" id="pitchReadout" aria-live="polite"></p>
-    </section>
 
-    <!-- Generate -->
-    <section class="compose" aria-label="Sinh âm thanh">
-      <div class="compose-row">
+      <div class="launch">
         <div class="field">
-          <span class="field-label" id="modeLabel">Mô hình</span>
-          <div class="seg" id="modeSeg" role="radiogroup" aria-labelledby="modeLabel">
-            <button type="button" role="radio" data-mode="lora">LoRA đã tinh chỉnh</button>
-            <button type="button" role="radio" data-mode="base">Mô hình gốc</button>
-            <button type="button" role="radio" data-mode="compare">So sánh cả hai</button>
+          <span class="field-label" id="countLabel">Số bản sinh</span>
+          <div class="seg" id="countSeg" role="radiogroup" aria-labelledby="countLabel">
+            <button type="button" role="radio" data-n="1">1</button>
+            <button type="button" role="radio" data-n="2">2</button>
+            <button type="button" role="radio" data-n="3">3</button>
+            <button type="button" role="radio" data-n="4">4</button>
           </div>
         </div>
-        <div class="generate">
-          <button type="button" class="go" id="goBtn">Sinh âm thanh</button>
-          <p class="go-note" id="goNote"></p>
-        </div>
+        <fieldset class="field checks">
+          <legend class="field-label">Đặt cạnh để so sánh</legend>
+          <label><input type="checkbox" id="withBase" /> Cùng số bản từ mô hình gốc</label>
+          <label><input type="checkbox" id="withReal" checked /> <span id="withRealText">Clip thật từ tập test</span></label>
+        </fieldset>
+        <button type="button" class="go" id="goBtn">Sinh âm thanh</button>
+        <p class="go-note" id="goNote"></p>
+        <p class="error" id="error" role="alert" hidden></p>
       </div>
+    </section>
 
-      <details class="tweaks" id="tweaks">
-        <summary>Câu mô tả và tham số lấy mẫu <span id="tweakSummary"></span></summary>
-        <div class="tweaks-body">
-          <label class="prompt">
-            <span class="field-label">Câu mô tả gửi cho mô hình <button type="button" class="link" id="resetPrompt">Dùng câu huấn luyện</button></span>
-            <textarea id="prompt" rows="2" maxlength="400" spellcheck="false"></textarea>
-            <span class="hint">Mô hình học với một câu tiếng Anh cố định cho mỗi nhạc cụ. Bộ mã hóa T5 không đọc được dấu tiếng Việt, nên câu càng gần câu huấn luyện thì kết quả càng ổn định.</span>
-          </label>
+    <section class="more" aria-label="Tùy chọn thêm">
+      <details class="drawer" id="pitchDrawer">
+        <summary>Đặt cao độ <span class="drawer-tag">thử nghiệm</span> <span class="drawer-sum" id="pitchSummary"></span></summary>
+        <div class="drawer-body">
+          <p class="hint pitch-note" id="pitchNote"></p>
+          <div class="seg seg-small" id="f0Seg" role="radiogroup" aria-label="Cách đặt cao độ">
+            <button type="button" role="radio" data-f0="none">Không đặt</button>
+            <button type="button" role="radio" data-f0="note">Giữ một nốt</button>
+            <button type="button" role="radio" data-f0="glide">Luyến hai nốt</button>
+            <button type="button" role="radio" data-f0="vibrato">Rung</button>
+          </div>
+          <div class="strings-wrap">
+            <svg class="strings" id="strings" role="listbox" tabindex="0" aria-label="Dây đàn, mỗi dây một nốt ngũ cung. Dùng phím mũi tên để đổi nốt."></svg>
+          </div>
+          <p class="pitch-readout" id="pitchReadout" aria-live="polite"></p>
+        </div>
+      </details>
+
+      <details class="drawer" id="tweaks">
+        <summary>Tham số lấy mẫu <span class="drawer-sum" id="tweakSummary"></span></summary>
+        <div class="drawer-body">
           <div class="knobs">
             <label class="knob"><span>Độ dài</span><input type="range" id="dur" min="1" max="8" step="0.5" value="4" /><output id="durOut"></output></label>
             <label class="knob"><span>Bám theo câu mô tả (CFG)</span><input type="range" id="cfg" min="1" max="8" step="0.5" value="3.5" /><output id="cfgOut"></output></label>
-            <label class="knob"><span>Nhiệt độ</span><input type="range" id="temp" min="0.3" max="1.5" step="0.05" value="1" /><output id="tempOut"></output></label>
-            <label class="knob"><span>Top-p (1 = tắt)</span><input type="range" id="topp" min="0.5" max="1" step="0.01" value="1" /><output id="toppOut"></output></label>
+            <label class="knob"><span>Nhiệt độ</span><input type="range" id="temp" min="0.5" max="1.5" step="0.05" value="1" /><output id="tempOut"></output></label>
             <label class="knob seed"><span>Seed</span><input type="number" id="seed" min="0" placeholder="Ngẫu nhiên" /><button type="button" class="link" id="seedRandom">Chọn ngẫu nhiên</button></label>
           </div>
+          <p class="hint">Giá trị mặc định (CFG 3,5, nhiệt độ 1,0, top-k 250) là cấu hình tốt nhất khi dò trên tập val và kiểm lại trên tập test. Nhiệt độ dưới 0,9 làm âm thanh tắt dần. Mô hình học trên clip 4 giây.</p>
+          <button type="button" class="link" id="resetTweaks">Về mặc định</button>
         </div>
       </details>
-      <p class="error" id="error" role="alert" hidden></p>
     </section>
 
-    <!-- Results: lanes on a shared time axis -->
-    <section class="results" aria-labelledby="resultsTitle" aria-live="polite">
+    <section class="results" id="results" aria-labelledby="resultsTitle" aria-live="polite">
       <div class="results-head">
-        <h2 id="resultsTitle">Kết quả</h2>
-        <p class="take-line" id="takeLine">Chưa có âm thanh nào. Chọn nhạc cụ và nốt, rồi bấm Sinh âm thanh.</p>
+        <h2 id="resultsTitle">Nghe và so sánh</h2>
+        <p class="take-line" id="takeLine">Chọn nhạc cụ, mô tả tiếng đàn, rồi bấm Sinh âm thanh.</p>
       </div>
       <p class="take-note" id="takeNote" hidden></p>
-
-      <div class="score" id="score" hidden>
-        <div class="ruler-row"><div></div><canvas id="ruler" height="22" aria-hidden="true"></canvas></div>
-        <div id="lanes"></div>
-        <div class="legend">
-          <span><svg viewBox="0 0 24 8" aria-hidden="true"><path d="M0 4h24" class="lg-meas"/></svg>Cao độ đo được (pYIN)</span>
-          <span><svg viewBox="0 0 24 8" aria-hidden="true"><path d="M0 4h24" class="lg-target"/></svg>Cao độ mục tiêu</span>
-          <label><input type="checkbox" id="overlay" checked /> Vẽ cao độ lên phổ</label>
-        </div>
-      </div>
 
       <div class="pending" id="pending" hidden>
         <p class="pending-time" id="pendingTime"></p>
@@ -109,37 +113,51 @@
         <p class="hint" id="pendingHint"></p>
       </div>
 
+      <div class="board-wrap" id="boardWrap" hidden>
+        <div class="board" id="board"></div>
+        <div class="legend">
+          <span><svg viewBox="0 0 24 8" aria-hidden="true"><path d="M0 4h24" class="lg-meas"/></svg>Cao độ đo được (pYIN)</span>
+          <span id="legendTarget"><svg viewBox="0 0 24 8" aria-hidden="true"><path d="M0 4h24" class="lg-target"/></svg>Cao độ đặt trước</span>
+          <label><input type="checkbox" id="overlay" checked /> Vẽ cao độ lên phổ</label>
+        </div>
+      </div>
+
       <div class="history" id="history" hidden>
         <h3>Các lần sinh trước trong phiên này</h3>
         <ol id="historyList"></ol>
       </div>
     </section>
+
+    <section class="measured" id="measured" aria-labelledby="measuredTitle" hidden>
+      <h2 id="measuredTitle"></h2>
+      <p class="hint" id="measuredTrained"></p>
+      <dl class="facts" id="facts"></dl>
+      <p class="hint">Số đo chi tiết và cách đo: <code>PROPOSAL_VS_IMPLEMENTATION.md</code>.</p>
+    </section>
   </main>
 
   <footer class="footer">
     <details>
-      <summary>Thông tin mô hình</summary>
+      <summary>Thông tin kỹ thuật</summary>
       <dl class="model-info" id="modelInfo"></dl>
       <button type="button" class="link" id="reloadBtn" hidden>Nạp lại mô hình</button>
     </details>
-    <p class="hint">Phím tắt: Ctrl + Enter để sinh, phím cách để phát hoặc dừng.</p>
+    <p class="hint">Ctrl + Enter để sinh. Phím cách để phát hoặc dừng bản đang chọn.</p>
   </footer>
 </div>
 
-<template id="laneTpl">
-  <article class="lane">
-    <div class="lane-side">
+<template id="cellTpl">
+  <article class="cell">
+    <div class="cell-head">
       <button type="button" class="play" aria-label="Phát">
         <svg viewBox="0 0 24 24" class="i-play" aria-hidden="true"><path d="M8 5.5v13l11-6.5z" fill="currentColor"/></svg>
         <svg viewBox="0 0 24 24" class="i-pause" aria-hidden="true"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" fill="currentColor"/></svg>
       </button>
-      <div class="lane-text">
-        <h4 class="lane-name"></h4>
-        <ul class="lane-facts"></ul>
-        <a class="link lane-dl" download>Tải file WAV</a>
-      </div>
+      <h4 class="cell-name"></h4>
+      <a class="link cell-dl" download>WAV</a>
     </div>
-    <canvas class="lane-canvas" height="168"></canvas>
+    <canvas class="cell-canvas" height="132"></canvas>
+    <ul class="cell-facts"></ul>
     <audio preload="auto"></audio>
   </article>
 </template>
