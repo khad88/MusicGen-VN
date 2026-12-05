@@ -30,22 +30,26 @@
       <p class="inst-desc" id="instDesc"></p>
     </section>
 
-    <!-- Pitch: đàn tranh strings, one per pentatonic note -->
-    <section class="pitch" aria-labelledby="pitchTitle">
-      <div class="pitch-head">
-        <h2 id="pitchTitle">Cao độ</h2>
-        <div class="seg seg-small" id="f0Seg" role="radiogroup" aria-label="Cách đặt cao độ">
-          <button type="button" role="radio" data-f0="none">Để mô hình tự chọn</button>
-          <button type="button" role="radio" data-f0="note">Giữ một nốt</button>
-          <button type="button" role="radio" data-f0="glide">Luyến hai nốt</button>
-          <button type="button" role="radio" data-f0="vibrato">Rung</button>
+    <!-- Describe: caption built from the attributes the dataset measures -->
+    <section class="describe" aria-labelledby="describeTitle">
+      <h2 id="describeTitle">Mô tả</h2>
+      <div class="cap-attrs" id="capAttrs">
+        <div class="cap-grid">
+          <label><span>Âm sắc <em class="attr-tag" data-for="brightness"></em></span><select data-attr="brightness"><option value="">Không nói</option><option value="mellow">Ấm, dịu</option><option value="bright">Sáng, trong</option></select></label>
+          <label><span>Tốc độ <em class="attr-tag" data-for="pace"></em></span><select data-attr="pace"><option value="">Không nói</option><option value="slow">Chậm</option><option value="moderate">Vừa</option><option value="fast">Nhanh</option></select></label>
+          <label><span>Rung <em class="attr-tag" data-for="vibrato"></em></span><select data-attr="vibrato"><option value="">Không nói</option><option value="1">Có rung</option></select></label>
+          <label><span>Âm vực <em class="attr-tag" data-for="pitch_register"></em></span><select data-attr="pitch_register"><option value="">Không nói</option><option value="low">Trầm</option><option value="middle">Trung</option><option value="high">Cao</option></select></label>
+          <label><span>Độ mạnh <em class="attr-tag" data-for="dynamics"></em></span><select data-attr="dynamics"><option value="">Không nói</option><option value="soft">Nhẹ</option><option value="strong">Mạnh</option></select></label>
+          <label><span>Hướng giai điệu <em class="attr-tag" data-for="contour"></em></span><select data-attr="contour"><option value="">Không nói</option><option value="rising">Đi lên</option><option value="falling">Đi xuống</option><option value="winding">Uốn lượn</option><option value="steady">Đều</option></select></label>
+          <label><span>Kiểu câu nhạc <em class="attr-tag" data-for="phrase"></em></span><select data-attr="phrase"><option value="">Không nói</option><option value="melodic">Câu giai điệu</option><option value="few_notes">Vài nốt</option><option value="single_note">Một nốt ngân</option></select></label>
         </div>
+        <p class="hint" id="capHint"></p>
       </div>
-      <div class="strings-wrap">
-        <svg class="strings" id="strings" role="listbox" tabindex="0" aria-label="Dây đàn, mỗi dây một nốt ngũ cung. Dùng phím mũi tên để đổi nốt."></svg>
-        <p class="strings-veil" id="stringsVeil">Mô hình tự chọn cao độ. Bấm một dây để đặt nốt.</p>
-      </div>
-      <p class="pitch-readout" id="pitchReadout" aria-live="polite"></p>
+      <label class="prompt">
+        <span class="field-label">Câu mô tả gửi cho mô hình <button type="button" class="link" id="resetPrompt">Dùng câu mặc định</button></span>
+        <textarea id="prompt" rows="2" maxlength="400" spellcheck="false"></textarea>
+        <span class="hint">Câu được ghép theo đúng cách đặt câu lúc huấn luyện; có thể sửa tay. Bộ mã hóa văn bản T5 không đọc được dấu tiếng Việt, nên viết tiếng Anh và giữ tên nhạc cụ không dấu.</span>
+      </label>
     </section>
 
     <!-- Generate -->
@@ -66,13 +70,8 @@
       </div>
 
       <details class="tweaks" id="tweaks">
-        <summary>Câu mô tả và tham số lấy mẫu <span id="tweakSummary"></span></summary>
+        <summary>Tham số lấy mẫu <span id="tweakSummary"></span></summary>
         <div class="tweaks-body">
-          <label class="prompt">
-            <span class="field-label">Câu mô tả gửi cho mô hình <button type="button" class="link" id="resetPrompt">Dùng câu huấn luyện</button></span>
-            <textarea id="prompt" rows="2" maxlength="400" spellcheck="false"></textarea>
-            <span class="hint">Mô hình học với một câu tiếng Anh cố định cho mỗi nhạc cụ. Bộ mã hóa T5 không đọc được dấu tiếng Việt, nên câu càng gần câu huấn luyện thì kết quả càng ổn định.</span>
-          </label>
           <div class="knobs">
             <label class="knob"><span>Độ dài</span><input type="range" id="dur" min="1" max="8" step="0.5" value="4" /><output id="durOut"></output></label>
             <label class="knob"><span>Bám theo câu mô tả (CFG)</span><input type="range" id="cfg" min="1" max="8" step="0.5" value="3.5" /><output id="cfgOut"></output></label>
@@ -89,7 +88,7 @@
     <section class="results" aria-labelledby="resultsTitle" aria-live="polite">
       <div class="results-head">
         <h2 id="resultsTitle">Kết quả</h2>
-        <p class="take-line" id="takeLine">Chưa có âm thanh nào. Chọn nhạc cụ và nốt, rồi bấm Sinh âm thanh.</p>
+        <p class="take-line" id="takeLine">Chưa có âm thanh nào. Chọn nhạc cụ, mô tả nếu muốn, rồi bấm Sinh âm thanh.</p>
       </div>
       <p class="take-note" id="takeNote" hidden></p>
 
@@ -98,7 +97,6 @@
         <div id="lanes"></div>
         <div class="legend">
           <span><svg viewBox="0 0 24 8" aria-hidden="true"><path d="M0 4h24" class="lg-meas"/></svg>Cao độ đo được (pYIN)</span>
-          <span><svg viewBox="0 0 24 8" aria-hidden="true"><path d="M0 4h24" class="lg-target"/></svg>Cao độ mục tiêu</span>
           <label><input type="checkbox" id="overlay" checked /> Vẽ cao độ lên phổ</label>
         </div>
       </div>

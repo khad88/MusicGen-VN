@@ -1,6 +1,6 @@
 /* MusicGen-VN Studio — "tre và chàm"
-   Bamboo-paper ground, pine-ink text, indigo (chàm) for the model and the strings,
-   turmeric (nghệ) for measured pitch, vermilion (son) only for the pitch target and errors. */
+   Bamboo-paper ground, pine-ink text, indigo (chàm) for the model,
+   turmeric (nghệ) for measured pitch, vermilion (son) for errors. */
 
 :root {
   --paper: #e8ebe2;
@@ -109,47 +109,6 @@ h2, h3, h4 { margin: 0; font-weight: 650; }
 .seg button[aria-checked="true"] { background: var(--cham); color: var(--on-cham); font-weight: 600; }
 .seg-small button { padding: 6px 11px; font-size: 13.5px; }
 
-/* ---------- pitch strings (the one bold element) ---------- */
-.pitch { margin-top: clamp(26px, 4vw, 40px); }
-.pitch-head { display: flex; align-items: center; justify-content: space-between; gap: 12px 20px; flex-wrap: wrap; margin-bottom: 12px; }
-.pitch-head h2 { font-size: 22px; letter-spacing: -.01em; }
-.strings-wrap {
-  position: relative;
-  background: var(--sheet);
-  border-radius: 6px 6px 18px 18px;
-  border: 1px solid var(--rule);
-  overflow: hidden;
-}
-.strings { display: block; width: 100%; height: 210px; cursor: pointer; touch-action: manipulation; }
-.strings:focus-visible { outline-offset: -3px; }
-.strings .str { stroke: var(--ink-2); transition: stroke .15s; }
-.strings .str-hit:hover + .str, .strings .str.hover { stroke: var(--cham); }
-.strings .bridge { fill: var(--paper-2); stroke: var(--ink-3); stroke-width: 1; }
-.strings .lbl { fill: var(--ink-2); font: 600 13px var(--font); text-anchor: middle; }
-.strings .lbl-sub { fill: var(--ink-3); font: 400 10.5px var(--font); text-anchor: middle; }
-.strings .on .str { stroke: var(--cham); }
-.strings .on .bridge { fill: var(--nghe); stroke: var(--nghe); }
-.strings .on .lbl { fill: var(--cham); }
-.strings .glide { fill: none; stroke: var(--son); stroke-width: 2; stroke-dasharray: 6 5; }
-.strings .glide-head { fill: var(--son); }
-.strings.free .str, .strings.free .bridge, .strings.free .lbl, .strings.free .lbl-sub { opacity: .45; }
-.str-g.pluck .str { animation: pluck .5s ease-out; }
-@keyframes pluck {
-  0% { transform: translateX(0); } 15% { transform: translateX(3px); } 30% { transform: translateX(-2.5px); }
-  45% { transform: translateX(1.8px); } 60% { transform: translateX(-1.2px); } 80% { transform: translateX(.5px); } 100% { transform: translateX(0); }
-}
-.str-g .str { transform-box: fill-box; }
-body.casting .str-g.on .str { animation: hum .18s linear infinite; }
-@keyframes hum { 0%, 100% { transform: translateX(-1px); } 50% { transform: translateX(1px); } }
-.strings-veil {
-  position: absolute; left: 50%; top: 42%; transform: translate(-50%, -50%);
-  margin: 0; padding: 8px 14px; border-radius: 8px; max-width: calc(100% - 32px);
-  background: var(--halo); color: var(--ink); font-size: 14px; text-align: center;
-  pointer-events: none;
-}
-.pitch-readout { margin: 10px 0 0; color: var(--ink-2); font-size: 14.5px; min-height: 1.55em; }
-.pitch-readout b { color: var(--ink); font-weight: 650; }
-
 /* ---------- compose ---------- */
 .compose { margin-top: 26px; padding-top: 22px; border-top: 1px solid var(--rule); }
 .compose-row { display: flex; align-items: flex-end; justify-content: space-between; gap: 18px 28px; flex-wrap: wrap; }
@@ -178,6 +137,26 @@ body.casting .str-g.on .str { animation: hum .18s linear infinite; }
 .tweaks-body { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 20px 40px; margin-top: 16px; }
 @media (max-width: 860px) { .tweaks-body { grid-template-columns: minmax(0, 1fr); } }
 .prompt { display: grid; gap: 6px; }
+.tweaks-body .knobs { grid-column: 1 / -1; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px 32px; }
+
+/* Mô tả: thuộc tính + câu gửi cho mô hình */
+.describe { margin-top: clamp(22px, 3.5vw, 34px); display: grid; gap: 14px; }
+.describe h2 { font-size: 22px; letter-spacing: -.01em; }
+.attr-tag { font-style: normal; font-size: 11.5px; font-weight: 600; margin-left: 4px; padding: 1px 6px; border-radius: 999px; white-space: nowrap; }
+.attr-tag:empty { display: none; }
+.attr-tag.ok { color: var(--reu); background: color-mix(in srgb, var(--reu) 14%, transparent); }
+.attr-tag.weak { color: var(--nghe); background: color-mix(in srgb, var(--nghe) 14%, transparent); }
+.attr-tag.no { color: var(--ink-3); background: var(--rule); font-weight: 500; }
+
+
+.cap-attrs { grid-column: 1 / -1; display: grid; gap: 8px; }
+.cap-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px 14px; }
+.cap-grid label { display: grid; gap: 4px; font-size: 13px; color: var(--ink-2); }
+.cap-grid select {
+  height: 34px; padding: 0 8px; border-radius: 8px; border: 1px solid var(--rule-2);
+  background: var(--sheet); color: var(--ink); font: inherit; font-size: 14px; width: 100%;
+}
+.cap-grid select:focus { outline: none; border-color: var(--cham); box-shadow: 0 0 0 3px var(--cham-soft); }
 textarea {
   width: 100%; resize: vertical; padding: 10px 12px; border-radius: 10px;
   border: 1px solid var(--rule-2); background: var(--sheet); color: var(--ink);
@@ -242,7 +221,6 @@ input[type="range"]::-moz-range-thumb { width: 14px; height: 14px; border-radius
 .legend { display: flex; gap: 10px 24px; flex-wrap: wrap; align-items: center; padding-top: 14px; border-top: 1px solid var(--rule); font-size: 13.5px; color: var(--ink-2); }
 .legend svg { width: 24px; height: 8px; vertical-align: middle; margin-right: 8px; }
 .lg-meas { stroke: var(--nghe); stroke-width: 3; }
-.lg-target { stroke: var(--son); stroke-width: 2; stroke-dasharray: 5 3; }
 .legend label { margin-left: auto; display: inline-flex; gap: 8px; align-items: center; cursor: pointer; }
 .legend input { accent-color: var(--cham); }
 
@@ -277,8 +255,6 @@ input[type="range"]::-moz-range-thumb { width: 14px; height: 14px; border-radius
   .knob, .knob.seed { grid-template-columns: minmax(0, 1fr) 52px; }
   .knob span { grid-column: 1 / -1; }
   .knob.seed { grid-template-columns: minmax(0, 1fr) auto; }
-  .strings { height: 190px; }
-  .strings .lbl-sub { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {

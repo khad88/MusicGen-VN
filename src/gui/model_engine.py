@@ -33,7 +33,7 @@ FRAME_RATE = 50          # EnCodec 32 kHz -> 50 frames / second
 def resolve_checkpoint() -> Path:
     """MUSICGEN_VN_CKPT (file) > checkpoints/run6/… > run4 > run3 > checkpoints/musicgen_vn_lora.pt (run2).
 
-    run6: LoRA chỉ học âm sắc (không bộ điều kiện F0); cao độ, nếu cần, chỉnh sau khi sinh (src/pitch_retune)."""
+    run6: LoRA chỉ học âm sắc (không bộ điều kiện F0); mô hình tự chọn cao độ."""
     if os.environ.get("MUSICGEN_VN_CKPT"):
         return Path(os.environ["MUSICGEN_VN_CKPT"])
     for run in ("run6", "run4", "run3"):

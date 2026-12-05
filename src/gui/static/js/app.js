@@ -13,24 +13,19 @@
   const num = (x, d = 1) => Number(x).toLocaleString("vi-VN", { minimumFractionDigits: d, maximumFractionDigits: d, useGrouping: false });
   const sentenceCase = (s) => s.replace(/(?<=\s)\S/g, (c) => c.toLowerCase());
 
-  // ------------------------------------------------------------------ pitch helpers
-  // Vietnamese traditional solfège for the pentatonic notes the đàn tranh is tuned to.
-  const PENTA = { 0: "Hò", 2: "Xự", 5: "Xang", 7: "Xê", 9: "Cống" };
+  // ------------------------------------------------------------------ pitch helpers (chỉ để hiển thị cao độ đo được)
   const WESTERN = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"];
-  const midiToHz = (m) => 440 * Math.pow(2, (m - 69) / 12);
   const hzToMidi = (hz) => 69 + 12 * Math.log2(hz / 440);
   const pc = (m) => ((m % 12) + 12) % 12;
   const octave = (m) => Math.floor(m / 12) - 1;
   const western = (m) => WESTERN[pc(m)] + octave(m);
-  const viName = (m) => (PENTA[pc(m)] || western(m)) + octave(m);
   const nearestWestern = (hz) => western(Math.round(hzToMidi(hz)));
 
   // ------------------------------------------------------------------ state
   const state = {
-    instruments: [], byId: {}, presets: [],
+    instruments: [], byId: {}, presets: [], attrControl: {},
     inst: store.get("instrument", "dan_bau"),
-    mode: "lora", f0: "none",
-    notes: [], start: 60, end: 67, nextGlideEnd: true,
+    mode: "lora",
     status: null, history: [], current: null, active: null, promptEdited: false, busy: false,
   };
 
@@ -75,10 +70,11 @@
       ["Mô hình nền", s.base_model],
       ["Checkpoint", s.checkpoint + (s.checkpoint_mb ? `, ${num(s.checkpoint_mb, 1)} MB` : "")],
       ["LoRA", s.lora ? `hạng ${s.lora.r}, alpha ${s.lora.alpha}, gắn vào ${s.lora.targets.join(", ")}` : "—"],
-      ["Nhánh cao độ", s.state === "ready" ? (s.has_f0_encoder ? `Có, ${s.f0_mode || "FiLM"}` : "Không có trong checkpoint") : "—"],
+      ["Điều khiển cao độ", s.state === "ready" ? (s.f0_mode || "Không có") : "—"],
       ["Tham số đã huấn luyện", s.trainable_params ? s.trainable_params.toLocaleString("vi-VN") : "—"],
       ["Thiết bị", s.state === "ready" ? `${deviceName(s.device)}, ${s.dtype}` : "—"],
       ["Thời gian nạp", s.load_seconds ? `${num(s.load_seconds, 1)} s` : "—"],
+      ...(s.eval || []),
       ...(s.state === "error" ? [["Lỗi", s.message]] : []),
     ];
     $("#modelInfo").innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd>${escapeHtml(String(v ?? "—"))}</dd>`).join("");
@@ -91,7 +87,7 @@
   // ------------------------------------------------------------------ instruments + suggestions
   async function loadCatalogue() {
     const d = await (await fetch("/api/presets")).json();
-    state.instruments = d.instruments; state.presets = d.presets;
+    state.instruments = d.instruments; state.presets = d.presets; state.attrControl = d.attr_control || {};
     state.byId = Object.fromEntries(d.instruments.map((i) => [i.id, i]));
     if (!state.byId[state.inst]) state.inst = d.instruments[0].id;
     const tabs = $("#instTabs");
@@ -124,33 +120,31 @@
     $$(".inst-tab").forEach((b) => { const on = b.dataset.id === id; b.setAttribute("aria-selected", String(on)); b.tabIndex = on ? 0 : -1; });
     $("#instDesc").textContent = DESCRIPTIONS[id] || inst.family;
     const p = $("#prompt");
-    if (!state.promptEdited || !p.value.trim() || p.value === prevCaption) { p.value = inst.caption; state.promptEdited = false; }
-
-    const lo = Math.ceil(hzToMidi(inst.range_hz[0])), hi = Math.floor(hzToMidi(inst.range_hz[1]));
-    state.notes = [];
-    for (let m = lo; m <= hi; m++) if (PENTA[pc(m)] !== undefined) state.notes.push(m);
-    const target = hzToMidi(inst.default_hz);
-    const si = state.notes.reduce((best, m, i) => (Math.abs(m - target) < Math.abs(state.notes[best] - target) ? i : best), 0);
-    state.start = state.notes[si];
-    state.end = state.notes[Math.min(state.notes.length - 1, si + 3)];
-    state.nextGlideEnd = true;
-    renderSuggestions(); drawStrings(); renderReadout(); updateTweakSummary();
+    if ($$("#capAttrs select").some((s) => s.value)) composeCaption();      // giữ thuộc tính, đổi tên nhạc cụ
+    else if (!state.promptEdited || !p.value.trim() || p.value === prevCaption) { p.value = inst.caption; state.promptEdited = false; }
+    renderSuggestions(); renderAttrTags(); updateTweakSummary();
   }
 
-  function snapToNote(hz) {
-    const m = hzToMidi(hz);
-    return state.notes.reduce((a, b) => (Math.abs(b - m) < Math.abs(a - m) ? b : a), state.notes[0]);
+  // Nhãn cạnh từng thuộc tính: mô hình có bám theo thuộc tính đó với nhạc cụ đang chọn không (đo trên Kaggle).
+  function renderAttrTags() {
+    const ctl = state.attrControl, name = state.byId[state.inst].name.toLowerCase(), followed = [];
+    $$(".attr-tag").forEach((t) => {
+      const m = ctl[t.dataset.for]?.[state.inst];
+      if (!m) { t.textContent = ""; t.className = "attr-tag"; return; }
+      const strong = m.sig && m.win >= 0.7, weak = m.sig && !strong;
+      t.textContent = strong ? `bám ${Math.round(m.win * 100)}%` : weak ? `bám yếu ${Math.round(m.win * 100)}%` : "chưa bám";
+      t.className = "attr-tag " + (strong ? "ok" : weak ? "weak" : "no");
+      t.title = `Win rate ${num(m.win, 2)} (0,5 = không khác gì khi không nói)${m.sig ? ", có ý nghĩa thống kê" : ", không có ý nghĩa thống kê"}`;
+      if (m.sig) followed.push(t.closest("label").querySelector("span").firstChild.textContent.trim().toLowerCase());
+    });
+    $("#capHint").textContent = (followed.length
+      ? `Với ${name}, đo được mô hình bám theo: ${followed.join(", ")}. `
+      : `Với ${name}, chưa đo được thuộc tính nào mô hình bám theo rõ ràng; câu mô tả chủ yếu quyết định nhạc cụ và âm sắc chung. `)
+      + "Phần trăm = khả năng clip sinh với giá trị cao (sáng, nhanh, mạnh…) thật sự đo được cao hơn clip sinh với giá trị thấp; 50% là như ngẫu nhiên. "
+      + "Các mức (trầm/cao, chậm/nhanh…) là tương đối trong từng nhạc cụ.";
   }
 
-  function presetText(p) {
-    const f = p.f0;
-    let t = f.type === "none" ? "Để mô hình tự chọn cao độ"
-      : f.type === "note" ? `Giữ nốt ${viName(snapToNote(f.hz))}`
-      : f.type === "glide" ? `Luyến ${viName(snapToNote(f.hz))} lên ${viName(snapToNote(f.hz_end))}`
-      : `Rung quanh ${viName(snapToNote(f.hz))}`;
-    if (p.mode === "compare") t += ", so với mô hình gốc";
-    return t;
-  }
+  const presetText = (p) => p.label;
   function renderSuggestions() {
     let el = $("#suggest");
     if (!el) { el = document.createElement("p"); el.id = "suggest"; el.className = "suggest hint"; $("#instDesc").after(el); }
@@ -165,9 +159,9 @@
   }
   function applyPreset(p) {
     setMode(p.mode);
-    if (p.f0.hz) state.start = snapToNote(p.f0.hz);
-    if (p.f0.hz_end) state.end = snapToNote(p.f0.hz_end);
-    setF0(p.f0.type);
+    const attrs = p.attrs || {};
+    $$("#capAttrs select").forEach((s) => { s.value = attrs[s.dataset.attr] ?? ""; });
+    composeCaption();
     setRange("#cfg", p.cfg_scale); setRange("#temp", p.temperature);
     $("#seed").value = p.seed ?? "";
     updateTweakSummary();
@@ -177,133 +171,9 @@
   function setMode(mode) {
     state.mode = mode;
     $$("#modeSeg button").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.mode === mode)));
-    renderReadout(); updateGoNote();
+    updateGoNote();
   }
   $$("#modeSeg button").forEach((b) => b.addEventListener("click", () => setMode(b.dataset.mode)));
-
-  function setF0(type) {
-    state.f0 = type;
-    $$("#f0Seg button").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.f0 === type)));
-    state.nextGlideEnd = true;
-    drawStrings(); renderReadout();
-  }
-  $$("#f0Seg button").forEach((b) => b.addEventListener("click", () => setF0(b.dataset.f0)));
-
-  // ------------------------------------------------------------------ the strings
-  const stringsEl = $("#strings");
-  let stringGeom = [];
-
-  function drawStrings() {
-    const svg = stringsEl, n = state.notes.length;
-    if (!n) return;
-    const w = svg.clientWidth || 800, h = svg.clientHeight || 210;
-    svg.setAttribute("viewBox", `0 0 ${w} ${h}`);
-    svg.innerHTML = "";
-    svg.classList.toggle("free", state.f0 === "none");
-    $("#stringsVeil").hidden = state.f0 !== "none";
-
-    const padX = Math.max(22, Math.min(46, w / (n * 1.6))), top = 14, bottom = h - 46;
-    const gap = n > 1 ? (w - 2 * padX) / (n - 1) : 0;
-    const dense = gap < 36;
-    const selected = new Set(state.f0 === "none" ? [] : state.f0 === "glide" ? [state.start, state.end] : [state.start]);
-    stringGeom = [];
-
-    state.notes.forEach((m, i) => {
-      const x = padX + i * gap, t = n > 1 ? i / (n - 1) : 0;
-      const by = top + (0.78 - 0.5 * t) * (bottom - top);       // con nhạn on a diagonal, like a real đàn tranh
-      const g = el("g", { class: "str-g" + (selected.has(m) ? " on" : ""), "data-midi": m, role: "option", "aria-selected": String(selected.has(m)), "aria-label": `${viName(m)}, ${western(m)}, ${num(midiToHz(m), 1)} Hz` });
-      g.appendChild(el("rect", { class: "str-hit", x: x - gap / 2, y: 0, width: Math.max(gap, 24), height: h, fill: "transparent" }));
-      const sw = 3.4 - 2.2 * t;
-      const on = selected.has(m);
-      if (on && state.f0 === "vibrato") {
-        let d = `M${x} ${top}`;
-        for (let y = top; y <= bottom; y += 4) d += ` L${x + 2.6 * Math.sin((y - top) / 7)} ${y}`;
-        g.appendChild(el("path", { class: "str", d, fill: "none", "stroke-width": sw + 0.6 }));
-      } else {
-        g.appendChild(el("line", { class: "str", x1: x, y1: top, x2: x, y2: bottom, "stroke-width": on ? sw + 0.8 : sw }));
-      }
-      g.appendChild(el("path", { class: "bridge", d: `M${x - 8} ${by + 6} L${x} ${by - 7} L${x + 8} ${by + 6} Z` }));
-      // dense (narrow screens): label selected strings, plus octave anchors (Hò) not next to a selected one
-      const nearSel = state.notes.slice(Math.max(0, i - 2), i + 3).some((x) => x !== m && selected.has(x));
-      if (!dense || on || (pc(m) === 0 && !nearSel)) {
-        g.appendChild(el("text", { class: "lbl", x, y: h - 24 }, viName(m)));
-        g.appendChild(el("text", { class: "lbl-sub", x, y: h - 9 }, western(m)));
-      }
-      svg.appendChild(g);
-      stringGeom.push({ m, x, by });
-    });
-
-    if (state.f0 === "glide" && state.start !== state.end) {
-      const a = stringGeom.find((s) => s.m === state.start), b = stringGeom.find((s) => s.m === state.end);
-      if (a && b) {
-        const lift = Math.min(70, 26 + Math.abs(b.x - a.x) * 0.18), mx = (a.x + b.x) / 2, my = Math.min(a.by, b.by) - lift;
-        svg.appendChild(el("path", { class: "glide", d: `M${a.x} ${a.by - 10} Q${mx} ${my} ${b.x} ${b.by - 12}` }));
-        const ang = Math.atan2(b.by - 12 - my, b.x - mx);
-        const hx = b.x, hy = b.by - 10, s = 8;
-        svg.appendChild(el("path", { class: "glide-head", d: `M${hx} ${hy} L${hx - s * Math.cos(ang - 0.45)} ${hy - s * Math.sin(ang - 0.45)} L${hx - s * Math.cos(ang + 0.45)} ${hy - s * Math.sin(ang + 0.45)} Z` }));
-      }
-    }
-  }
-  function el(tag, attrs, text) {
-    const e = document.createElementNS(SVG_NS, tag);
-    for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
-    if (text != null) e.textContent = text;
-    return e;
-  }
-
-  stringsEl.addEventListener("click", (e) => {
-    const g = e.target.closest(".str-g"); if (!g) return;
-    pickNote(Number(g.dataset.midi));
-  });
-  function pickNote(m) {
-    if (state.f0 === "none") setF0("note");
-    if (state.f0 === "glide") {
-      // alternate: first click after choosing "Luyến" sets the end note, the next one the start note
-      if (state.nextGlideEnd && m !== state.start) { state.end = m; state.nextGlideEnd = false; }
-      else { state.start = m; state.nextGlideEnd = true; }
-    } else state.start = m;
-    drawStrings(); renderReadout();
-    const g = $(`.str-g[data-midi="${m}"]`, stringsEl);
-    if (g) { g.classList.remove("pluck"); void g.getBBox(); g.classList.add("pluck"); }
-    playTone(midiToHz(m));
-  }
-  stringsEl.addEventListener("keydown", (e) => {
-    if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)) return;
-    e.preventDefault();
-    const dir = e.key === "ArrowRight" || e.key === "ArrowUp" ? 1 : -1;
-    if (state.f0 === "none") setF0("note");
-    const key = state.f0 === "glide" ? "end" : "start";
-    const i = Math.max(0, Math.min(state.notes.length - 1, state.notes.indexOf(state[key]) + dir));
-    state[key] = state.notes[i];
-    drawStrings(); renderReadout(); playTone(midiToHz(state[key]));
-  });
-
-  // A short plucked reference tone so the chosen note can be heard before generating.
-  let actx;
-  function playTone(hz) {
-    try {
-      actx = actx || new (window.AudioContext || window.webkitAudioContext)();
-      const t = actx.currentTime, o = actx.createOscillator(), o2 = actx.createOscillator(), g = actx.createGain();
-      o.type = "triangle"; o.frequency.value = hz; o2.type = "sine"; o2.frequency.value = hz * 2;
-      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.18, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.9);
-      o.connect(g); o2.connect(g); g.connect(actx.destination);
-      o.start(t); o2.start(t); o.stop(t + 0.95); o2.stop(t + 0.95);
-    } catch { /* audio unavailable: picking still works */ }
-  }
-
-  function renderReadout() {
-    const dur = num($("#dur").value, 1);
-    const n = (m) => `<b>${viName(m)}</b> (${western(m)}, ${num(midiToHz(m), 1)} Hz)`;
-    let t = {
-      none: "Mô hình tự chọn cao độ, nhánh điều kiện F0 không được dùng.",
-      note: `Giữ nốt ${n(state.start)} suốt ${dur} giây.`,
-      glide: `Luyến từ ${n(state.start)} lên ${n(state.end)}. Bấm một dây để đổi nốt ${state.nextGlideEnd ? "cuối" : "đầu"}.`,
-      vibrato: `Rung quanh ${n(state.start)}, biên độ 35 cent, 5,5 lần mỗi giây.`,
-    }[state.f0];
-    if (state.f0 !== "none" && state.mode === "base") t += " Mô hình gốc không có nhánh cao độ nên sẽ bỏ qua phần này.";
-    if (state.f0 !== "none" && state.mode === "compare") t += " Chỉ bản LoRA dùng cao độ này.";
-    $("#pitchReadout").innerHTML = t;
-  }
 
   // ------------------------------------------------------------------ tweaks
   const fmts = { dur: (v) => `${num(v, 1)} s`, cfg: (v) => num(v, 1), temp: (v) => num(v, 2), topp: (v) => num(v, 2) };
@@ -311,13 +181,37 @@
   function setRange(sel, v) { const r = $(sel); r.value = v; r.dispatchEvent(new Event("input")); }
   Object.keys(fmts).forEach((id) => {
     const r = $("#" + id), out = $("#" + id + "Out");
-    const sync = () => { out.textContent = fmts[id](r.value); paintRange(r); updateTweakSummary(); if (id === "dur") { renderReadout(); updateGoNote(); } };
+    const sync = () => { out.textContent = fmts[id](r.value); paintRange(r); updateTweakSummary(); if (id === "dur") updateGoNote(); };
     r.addEventListener("input", sync); sync();
   });
   $("#seed").addEventListener("input", updateTweakSummary);
   $("#seedRandom").addEventListener("click", () => { $("#seed").value = Math.floor(Math.random() * 1e6); updateTweakSummary(); });
   $("#prompt").addEventListener("input", () => { state.promptEdited = true; updateTweakSummary(); });
-  $("#resetPrompt").addEventListener("click", () => { $("#prompt").value = state.byId[state.inst].caption; state.promptEdited = false; updateTweakSummary(); });
+  $("#resetPrompt").addEventListener("click", () => {
+    $$("#capAttrs select").forEach((s) => { s.value = ""; });
+    $("#prompt").value = state.byId[state.inst].caption; state.promptEdited = false; updateTweakSummary();
+  });
+
+  // Ghép câu mô tả từ thuộc tính (server dùng đúng cách đặt câu lúc huấn luyện).
+  function captionAttrs() {
+    const a = { instrument: state.inst };
+    $$("#capAttrs select").forEach((s) => {
+      if (!s.value) return;
+      a[s.dataset.attr] = s.dataset.attr === "vibrato" ? true : s.value;
+    });
+    return a;
+  }
+  const anyAttr = () => $$("#capAttrs select").some((s) => s.value);
+  async function composeCaption() {
+    if (!anyAttr()) { $("#prompt").value = state.byId[state.inst].caption; state.promptEdited = false; updateTweakSummary(); return; }
+    try {
+      const r = await fetch("/api/caption", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(captionAttrs()) });
+      const d = await r.json();
+      if (!r.ok) throw new Error(detailText(d) || `server trả về mã ${r.status}`);
+      $("#prompt").value = d.caption; state.promptEdited = true; updateTweakSummary();
+    } catch (e) { showError(`Không ghép được câu mô tả: ${e.message}`); }
+  }
+  $$("#capAttrs select").forEach((s) => s.addEventListener("change", composeCaption));
   function updateTweakSummary() {
     const s = $("#seed").value.trim();
     const custom = state.promptEdited && $("#prompt").value !== state.byId[state.inst]?.caption;
@@ -339,12 +233,11 @@
     if (state.busy) return;
     const s = state.status?.state;
     if (s !== "ready") { showError(s === "error" ? "Mô hình chưa nạp được. Mở Thông tin mô hình ở cuối trang để xem lỗi và nạp lại." : "Mô hình vẫn đang nạp. Đợi dòng trạng thái ở góc trên báo sẵn sàng rồi bấm lại."); return; }
-    const f0 = state.f0 === "none" ? { type: "none" } : { type: state.f0, hz: +midiToHz(state.start).toFixed(2), ...(state.f0 === "glide" ? { hz_end: +midiToHz(state.end).toFixed(2) } : {}) };
     const seedRaw = $("#seed").value.trim();
     const body = {
       instrument: state.inst, prompt: $("#prompt").value.trim() || null, mode: state.mode,
       duration: +$("#dur").value, cfg_scale: +$("#cfg").value, temperature: +$("#temp").value, top_p: +$("#topp").value,
-      seed: seedRaw === "" ? -1 : Math.max(0, parseInt(seedRaw, 10) || 0), f0,
+      seed: seedRaw === "" ? -1 : Math.max(0, parseInt(seedRaw, 10) || 0),
     };
     showError(null); setBusy(true);
     try {
@@ -389,20 +282,15 @@
     } else if (state.current) {
       $("#score").hidden = false; renderTakeLine(state.current);
     } else {
-      $("#takeLine").textContent = "Chưa có âm thanh nào. Chọn nhạc cụ và nốt, rồi bấm Sinh âm thanh.";
+      $("#takeLine").textContent = "Chưa có âm thanh nào. Chọn nhạc cụ, mô tả nếu muốn, rồi bấm Sinh âm thanh.";
     }
   }
 
   // ------------------------------------------------------------------ results
-  function f0Phrase(f) {
-    if (f.type === "none") return "cao độ do mô hình tự chọn";
-    const n = (hz) => viName(Math.round(hzToMidi(hz)));
-    return f.type === "note" ? `giữ nốt ${n(f.hz)}` : f.type === "glide" ? `luyến ${n(f.hz)} lên ${n(f.hz_end)}` : `rung quanh ${n(f.hz)}`;
-  }
   function renderTakeLine(d) {
     const p = d.params;
     const mode = d.mode === "compare" ? "so sánh LoRA với mô hình gốc" : d.mode === "base" ? "mô hình gốc" : "LoRA đã tinh chỉnh";
-    $("#takeLine").innerHTML = `<b>${escapeHtml(sentenceCase(d.instrument_name))}</b>, ${f0Phrase(p.f0)}, ${mode}. Seed ${d.seed}, CFG ${num(p.cfg_scale, 1)}, nhiệt độ ${num(p.temperature, 2)}, dài ${num(d.duration, 1)} giây.`;
+    $("#takeLine").innerHTML = `<b>${escapeHtml(sentenceCase(d.instrument_name))}</b>, ${mode}. Seed ${d.seed}, CFG ${num(p.cfg_scale, 1)}, nhiệt độ ${num(p.temperature, 2)}, dài ${num(d.duration, 1)} giây.`;
   }
   function showTake(d) {
     pauseAll();
@@ -416,21 +304,15 @@
     requestAnimationFrame(() => { drawRuler(); $$(".lane").forEach(drawLane); });
   }
 
-  const LANE_NAMES = { lora: "LoRA đã tinh chỉnh", retuned: "LoRA + chỉnh cao độ sau khi sinh", base: "Mô hình gốc", real: "Clip thật trong tập huấn luyện" };
+  const LANE_NAMES = { lora: "LoRA đã tinh chỉnh", base: "Mô hình gốc", real: "Clip thật, tập test (người chơi chưa gặp khi huấn luyện)" };
   function buildLane(v, take) {
     const lane = $("#laneTpl").content.firstElementChild.cloneNode(true);
     lane.dataset.key = v.key;
-    const withF0 = (v.key === "lora" || v.key === "retuned") && take.f0_target;
-    $(".lane-name", lane).textContent = LANE_NAMES[v.key] + (withF0 ? " có điều kiện cao độ" : "");
+    $(".lane-name", lane).textContent = LANE_NAMES[v.key] || v.label;
     const a = v.analysis, facts = [];
     if (v.elapsed != null) facts.push(`Sinh trong <b>${num(v.elapsed, 1)} s</b>, RTF ${num(v.rtf, 2)}`);
-    else facts.push("Bản thu âm thật, dùng để đối chiếu");
+    else facts.push(`Bản thu thật để đối chiếu${v.label?.includes("nguồn ") ? ", " + escapeHtml(v.label.slice(v.label.indexOf("nguồn ")).replace(/\)$/, "")) : ""}`);
     facts.push(a.median_f0 ? `Cao độ đo được <b>${num(a.median_f0, 0)} Hz</b> (${nearestWestern(a.median_f0)})` : "Không đo được cao độ rõ ràng");
-    if (withF0 && a.median_f0) {
-      const target = median(take.f0_target), c = 1200 * Math.log2(a.median_f0 / target);
-      const cls = Math.abs(c) < 50 ? "near" : Math.abs(c) >= 200 ? "off" : "";
-      facts.push(`<span class="${cls}">Lệch ${c > 0 ? "+" : "−"}${num(Math.abs(c), 0)} cent</span> so với mục tiêu`);
-    }
     facts.push(`Có cao độ ở ${Math.round(a.voiced_ratio * 100)}% thời gian, đỉnh ${num(a.peak, 2)}`);
     $(".lane-facts", lane).innerHTML = facts.map((f) => `<li>${f}</li>`).join("");
     const dl = $(".lane-dl", lane); dl.href = v.audio_url; dl.setAttribute("download", v.audio_url.split("/").pop());
@@ -447,7 +329,6 @@
     });
     return lane;
   }
-  const median = (xs) => { const s = [...xs].sort((a, b) => a - b); return s[Math.floor(s.length / 2)]; };
   function pauseAll(except) { $$(".lane audio").forEach((a) => a !== except && a.pause()); }
   function tick() { const l = state.active; if (!l || l._audio.paused) return; drawLane(l); requestAnimationFrame(tick); }
 
@@ -484,7 +365,7 @@
   }
   function rethemeLanes() {
     $$(".lane").forEach((l) => { l._img = specImage(l._v.analysis.mel); drawLane(l); });
-    drawRuler(); drawStrings();
+    drawRuler();
   }
   function yForHz(hz, freqs, top, h) {
     const n = freqs.length;
@@ -530,13 +411,8 @@
     ctx.drawImage(lane._img, 0, specTop, w, specH);
     const freqs = a.mel.freqs;
     if ($("#overlay").checked) {
-      const dur = a.duration, target = (v.key === "lora" || v.key === "retuned") ? lane._take.f0_target : null;
+      const dur = a.duration;
       ctx.lineJoin = "round"; ctx.lineCap = "round";
-      if (target) {
-        ctx.setLineDash([6, 4]); ctx.lineWidth = 2; ctx.strokeStyle = css("--son"); ctx.beginPath();
-        target.forEach((hz, i) => { const x = (i / 50 / dur) * w, y = yForHz(hz, freqs, specTop, specH); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
-        ctx.stroke(); ctx.setLineDash([]);
-      }
       const trace = (width, color) => {
         ctx.lineWidth = width; ctx.strokeStyle = color; ctx.beginPath(); let pen = false;
         a.f0_track.forEach((hz, i) => {
@@ -565,7 +441,7 @@
 
   $("#overlay").addEventListener("change", () => $$(".lane").forEach(drawLane));
   let rafResize;
-  new ResizeObserver(() => { cancelAnimationFrame(rafResize); rafResize = requestAnimationFrame(() => { drawStrings(); drawRuler(); $$(".lane").forEach(drawLane); }); }).observe(document.body);
+  new ResizeObserver(() => { cancelAnimationFrame(rafResize); rafResize = requestAnimationFrame(() => { drawRuler(); $$(".lane").forEach(drawLane); }); }).observe(document.body);
 
   // ------------------------------------------------------------------ history
   function renderHistory() {
@@ -575,7 +451,7 @@
       const li = document.createElement("li"), b = document.createElement("button");
       b.type = "button"; b.setAttribute("aria-current", String(d === state.current));
       const mode = d.mode === "compare" ? "so sánh" : d.mode === "base" ? "mô hình gốc" : "LoRA";
-      b.innerHTML = `<span>${escapeHtml(sentenceCase(d.instrument_name))},${f0Phrase(d.params.f0)}, ${mode}, seed ${d.seed}</span><time>${d._at.toLocaleTimeString("vi-VN")}</time>`;
+      b.innerHTML = `<span>${escapeHtml(sentenceCase(d.instrument_name))}, ${mode}, seed ${d.seed}</span><time>${d._at.toLocaleTimeString("vi-VN")}</time>`;
       b.addEventListener("click", () => showTake(d));
       li.appendChild(b); ol.appendChild(li);
     });
@@ -594,7 +470,7 @@
 
   // ------------------------------------------------------------------ boot
   $(".results").id = "results";
-  setMode("lora"); setF0("none");
+  setMode("lora");
   loadCatalogue().catch((e) => showError("Không tải được danh sách nhạc cụ: " + e.message));
   poll();
 })();

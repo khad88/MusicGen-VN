@@ -16,6 +16,7 @@ Endpoints
 from __future__ import annotations
 
 import base64
+import json
 import random
 import re
 import time
@@ -37,13 +38,15 @@ from model_engine import ENGINE
 
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))     # src/: dùng mô-đun chỉnh cao độ tách riêng
-from pitch_retune import PitchTarget, retune                     # noqa: E402
+from preprocess.captions import _sentence                        # noqa: E402  (cùng cách đặt câu với dataset)
+from preprocess.instruments import INSTRUMENTS as INSTRUMENT_META  # noqa: E402
 
 BASE_DIR = Path(__file__).resolve().parent
 TEMPLATES_DIR = BASE_DIR / "templates"
 STATIC_DIR = BASE_DIR / "static"
 REPO_ROOT = BASE_DIR.parents[1]
-REFERENCE_DIR = REPO_ROOT / "outputs" / "lora_inference"   # real reference clips written by the notebook
+# Clip thật để so sánh: chọn từ tập test bằng src/gui/make_reference_clips.py (outputs/lora_inference cũ là file tạm).
+REFERENCE_DIR = REPO_ROOT / "outputs" / "studio_refs"
 STUDIO_OUT_DIR = REPO_ROOT / "outputs" / "studio"
 STUDIO_OUT_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -71,19 +74,49 @@ INSTRUMENTS: List[Dict[str, Any]] = [
 ]
 INSTRUMENT_BY_ID = {i["id"]: i for i in INSTRUMENTS}
 
+# Gợi ý nhanh: so sánh với mô hình gốc + clip thật (điểm mạnh của run6 là âm sắc), và các thuộc tính
+# mà phép đo cho thấy mô hình có bám (đàn tranh: âm sắc, tốc độ). Không còn gợi ý cao độ: mô hình không điều khiển được.
 PRESETS: List[Dict[str, Any]] = [
-    {"label": "Đàn bầu — Đô 4 ngân dài", "instrument": "dan_bau", "mode": "lora",
-     "f0": {"type": "note", "hz": 261.63}, "cfg_scale": 3.5, "temperature": 1.0, "seed": 7},
-    {"label": "Đàn bầu — luyến lên Sol", "instrument": "dan_bau", "mode": "lora",
-     "f0": {"type": "glide", "hz": 261.63, "hz_end": 392.0}, "cfg_scale": 3.5, "temperature": 1.0, "seed": 11},
-    {"label": "Đàn tranh — tự do", "instrument": "dan_tranh", "mode": "lora",
-     "f0": {"type": "none"}, "cfg_scale": 3.5, "temperature": 1.0, "seed": 3},
-    {"label": "Đàn tranh — A/B với gốc", "instrument": "dan_tranh", "mode": "compare",
-     "f0": {"type": "none"}, "cfg_scale": 3.5, "temperature": 1.0, "seed": 2},
-    {"label": "Sáo trúc — La 5 rung hơi", "instrument": "sao_truc", "mode": "lora",
-     "f0": {"type": "vibrato", "hz": 880.0}, "cfg_scale": 3.0, "temperature": 1.0, "seed": 5},
-    {"label": "Sáo trúc — A/B với gốc", "instrument": "sao_truc", "mode": "compare",
-     "f0": {"type": "none"}, "cfg_scale": 3.5, "temperature": 1.0, "seed": 1},
+    {"label": "So với mô hình gốc và clip thật", "instrument": "dan_bau", "mode": "compare", "attrs": {},
+     "cfg_scale": 3.5, "temperature": 1.0, "seed": 7},
+    {"label": "Đàn bầu có rung", "instrument": "dan_bau", "mode": "lora", "attrs": {"vibrato": "1"},
+     "cfg_scale": 3.5, "temperature": 1.0, "seed": 11},
+    {"label": "So với mô hình gốc và clip thật", "instrument": "dan_tranh", "mode": "compare", "attrs": {},
+     "cfg_scale": 3.5, "temperature": 1.0, "seed": 2},
+    {"label": "Tiếng sáng", "instrument": "dan_tranh", "mode": "lora", "attrs": {"brightness": "bright"},
+     "cfg_scale": 3.5, "temperature": 1.0, "seed": 3},
+    {"label": "Tiếng ấm", "instrument": "dan_tranh", "mode": "lora", "attrs": {"brightness": "mellow"},
+     "cfg_scale": 3.5, "temperature": 1.0, "seed": 3},
+    {"label": "Gảy nhanh", "instrument": "dan_tranh", "mode": "lora", "attrs": {"pace": "fast"},
+     "cfg_scale": 3.5, "temperature": 1.0, "seed": 5},
+    {"label": "So với mô hình gốc và clip thật", "instrument": "sao_truc", "mode": "compare", "attrs": {},
+     "cfg_scale": 3.5, "temperature": 1.0, "seed": 1},
+]
+
+# Mức mô hình run6 bám theo từng thuộc tính trong câu mô tả, đo trên Kaggle (eval_attr_control, CFG 3.5,
+# đặc trưng đo trên audio sinh ra): win rate = xác suất clip sinh với giá trị "cao" có số đo cao hơn clip
+# sinh với giá trị "thấp"; 0.5 = không bám. sig = khác 0.5 có ý nghĩa thống kê.
+# Nguồn: outputs/kaggle_eval_attr/outputs/eval_attr/attr_control.json. Đo lại thì cập nhật bảng này.
+ATTR_CONTROL: Dict[str, Dict[str, Dict[str, Any]]] = {
+    "brightness":     {"dan_bau": {"win": 0.56, "sig": False}, "dan_tranh": {"win": 0.88, "sig": True},
+                       "sao_truc": {"win": 0.47, "sig": False}},
+    "pace":           {"dan_bau": {"win": 0.48, "sig": False}, "dan_tranh": {"win": 0.75, "sig": True},
+                       "sao_truc": {"win": 0.52, "sig": False}},
+    "vibrato":        {"dan_bau": {"win": 0.61, "sig": True}, "dan_tranh": {"win": 0.39, "sig": False},
+                       "sao_truc": {"win": 0.59, "sig": False}},
+    "pitch_register": {"dan_bau": {"win": 0.56, "sig": False}, "dan_tranh": {"win": 0.66, "sig": False},
+                       "sao_truc": {"win": 0.47, "sig": False}},
+    "dynamics":       {"dan_bau": {"win": 0.48, "sig": False}, "dan_tranh": {"win": 0.69, "sig": True},
+                       "sao_truc": {"win": 0.53, "sig": False}},
+    "contour":        {i: {"win": 0.5, "sig": False} for i in ("dan_bau", "dan_tranh", "sao_truc")},
+    "phrase":         {i: {"win": 0.5, "sig": False} for i in ("dan_bau", "dan_tranh", "sao_truc")},
+}
+
+# Kết quả run6 trên tập test (người chơi chưa gặp), để hiện trong phần Thông tin mô hình.
+EVAL_SUMMARY = [
+    ["Nhận đúng nhạc cụ (Top-1, CLAP)", "đàn bầu 0,99 · đàn tranh 1,00 · sáo trúc 1,00 (mô hình gốc: 0,03 · 0,61 · 0,89)"],
+    ["FAD-CLAP so với clip thật", "đàn bầu 0,49 · đàn tranh 0,29 · sáo trúc 0,24"],
+    ["Điều khiển cao độ", "không: mô hình bỏ qua đường cao độ (run2–run4); run6 chỉ học âm sắc"],
 ]
 
 
@@ -107,6 +140,59 @@ class GenerateRequest(BaseModel):
     top_p: float = Field(1.0, ge=0.5, le=1.0)
     seed: int = Field(-1, ge=-1, le=2**31 - 1)
     f0: F0Request = Field(default_factory=F0Request)
+
+
+class CaptionRequest(BaseModel):
+    instrument: str = "dan_bau"
+    phrase: Optional[Literal["melodic", "few_notes", "single_note"]] = None
+    contour: Optional[Literal["rising", "falling", "winding", "steady"]] = None
+    pitch_register: Optional[Literal["low", "middle", "high"]] = None   # "register" trùng thuộc tính của BaseModel
+    pace: Optional[Literal["slow", "moderate", "fast"]] = None
+    vibrato: bool = False
+    brightness: Optional[Literal["mellow", "bright"]] = None
+    dynamics: Optional[Literal["soft", "strong"]] = None
+
+
+# Câu âm sắc của run6 (hier_caption trong notebook run6): chiếm ~80% câu lúc train.
+TIMBRE_WORDS = {"mellow": "a warm, mellow tone", "bright": "a bright, clear tone"}
+
+
+def compose_caption(c: CaptionRequest) -> Dict[str, str]:
+    """Ghép câu mô tả đúng từ vựng lúc huấn luyện run6.
+
+    Chỉ chọn âm sắc / rung -> dạng "A solo recording of X, a warm, mellow tone, with vibrato." (dạng run6 gặp nhiều nhất).
+    Có chọn kiểu câu nhạc / hướng / âm vực / tốc độ / độ mạnh -> dạng câu thuộc tính của dataset (preprocess/captions.py),
+    dạng này chỉ chiếm ~20% câu lúc train. Âm vực, tốc độ, độ sáng là tương đối trong từng nhạc cụ (tam phân vị).
+    """
+    if c.instrument not in INSTRUMENT_META:
+        raise HTTPException(422, f"Nhạc cụ không hợp lệ: {c.instrument}")
+    name = INSTRUMENT_META[c.instrument]["caption_names"][0]
+    if not (c.phrase or c.contour or c.pitch_register or c.pace or c.dynamics):
+        parts = [f"A solo recording of {name}"]
+        if c.brightness:
+            parts.append(TIMBRE_WORDS[c.brightness])
+        if c.vibrato:
+            parts.append("with vibrato")
+        return {"caption": ", ".join(parts) + ".", "style": "timbre"}
+    if c.phrase == "single_note":
+        core = "a single sustained note"
+    elif c.phrase or c.contour:
+        body = "phrase of a few notes" if c.phrase == "few_notes" else "melodic phrase"
+        core = f"a {c.contour} {body}" if c.contour else f"a {body}"
+    else:
+        core = None
+    mods = []
+    if c.pitch_register:
+        mods.append(f"in the {c.pitch_register} register")
+    if c.pace and c.phrase != "single_note":
+        mods.append(f"at a {c.pace} pace")
+    if c.vibrato:
+        mods.append("with vibrato")
+    if c.brightness:
+        mods.append(f"with a {c.brightness} tone")
+    if c.dynamics:
+        mods.append({"soft": "played softly", "strong": "played strongly"}[c.dynamics])
+    return {"caption": _sentence(0, name, core, mods), "style": "dataset"}
 
 
 def build_f0_curve(f0: F0Request, duration: float) -> Optional[np.ndarray]:
@@ -179,13 +265,21 @@ def _save_wav(audio: np.ndarray, sr: int, stem: str) -> str:
     return f"/api/audio/{name}"
 
 
-def _reference_clip(inst: Dict[str, Any], duration: float):
-    path = REFERENCE_DIR / f"{inst['tag']}_real_ref.wav"
+def _reference_clip(inst: Dict[str, Any], duration: float, seed: int):
+    """Một clip thật của nhạc cụ (đổi theo seed), hoặc None nếu chưa chạy make_reference_clips.py."""
+    manifest = REFERENCE_DIR / "refs.json"
+    if not manifest.exists():
+        return None
+    clips = json.loads(manifest.read_text(encoding="utf-8"))["clips"].get(inst["id"]) or []
+    if not clips:
+        return None
+    clip = clips[seed % len(clips)]
+    path = REFERENCE_DIR / clip["file"]
     if not path.exists():
         return None
     y, sr = sf.read(path, dtype="float32", always_2d=True)
     y = y.mean(axis=1)
-    return y[: int(duration * sr)], sr, path.name
+    return y[: int(duration * sr)], sr, clip
 
 
 def run_generation(req: GenerateRequest) -> Dict[str, Any]:
@@ -197,12 +291,14 @@ def run_generation(req: GenerateRequest) -> Dict[str, Any]:
     curve = build_f0_curve(req.f0, req.duration)
     take_id = time.strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:6]
 
-    # Checkpoint không có bộ điều kiện F0 (run5/run6): mô hình chỉ lo âm sắc; nếu có mục tiêu cao độ thì thêm một bản
-    # đã chỉnh cao độ sau khi sinh (PSOLA, xử lý tín hiệu — tách riêng khỏi mô hình), cạnh bản gốc của LoRA.
-    retune_after = curve is not None and not ENGINE.status.has_f0_encoder
+    # Checkpoint mặc định (run6) không có nhánh F0: mô hình tự chọn cao độ, mục tiêu F0 (nếu có) bị bỏ qua.
+    # Giao diện không còn gửi mục tiêu cao độ; trường f0 chỉ giữ cho các checkpoint cũ run2–run4 có nhánh F0.
+    f0_ignored = curve is not None and not ENGINE.status.has_f0_encoder
+    if f0_ignored:
+        curve = None
     plan = []
     if req.mode in ("lora", "compare"):
-        plan.append(("lora", "MusicGen-VN · LoRA" + (" + F0" if curve is not None and not retune_after else ""), True))
+        plan.append(("lora", "MusicGen-VN · LoRA" + (" + F0" if curve is not None else ""), True))
     if req.mode in ("base", "compare"):
         plan.append(("base", "MusicGen gốc · zero-shot", False))
 
@@ -221,37 +317,21 @@ def run_generation(req: GenerateRequest) -> Dict[str, Any]:
             "elapsed": round(elapsed, 2), "rtf": round(elapsed / req.duration, 2),
             "analysis": analyse(audio, sr),
         })
-        if key == "lora" and retune_after:
-            t0 = time.perf_counter()
-            target = PitchTarget(times=np.arange(len(curve)) / model_engine.FRAME_RATE,
-                                 midi=69.0 + 12.0 * np.log2(np.asarray(curve, dtype=float) / 440.0))
-            tuned, report = retune(audio, sr, target, instrument=inst["id"], method="auto")
-            extra = time.perf_counter() - t0
-            variants.append({
-                "key": "retuned", "label": f"LoRA + chỉnh cao độ sau khi sinh ({report['method']})",
-                "audio_url": _save_wav(tuned, sr, f"{take_id}_{inst['id']}_retuned"),
-                "elapsed": round(elapsed + extra, 2), "rtf": round((elapsed + extra) / req.duration, 2),
-                "analysis": analyse(tuned, sr),
-                "retune": {"method": report["method"], **{k: {m: (None if v != v else round(v, 3)) for m, v in report[k].items()}
-                                                           for k in ("before", "after")}},
-            })
 
     if req.mode == "compare":
-        ref = _reference_clip(inst, req.duration)
+        ref = _reference_clip(inst, req.duration, seed)
         if ref is not None:
-            y, sr, fname = ref
+            y, sr, clip = ref
             variants.append({
-                "key": "real", "label": "Clip thật · tập huấn luyện",
-                "audio_url": f"/api/audio/ref/{fname}", "elapsed": None, "rtf": None,
+                "key": "real", "label": f"Clip thật · tập test (người chơi chưa gặp khi huấn luyện, nguồn {clip['source_id']})",
+                "audio_url": f"/api/audio/ref/{clip['file']}", "elapsed": None, "rtf": None,
                 "analysis": analyse(y, sr),
             })
 
-    if req.f0.type != "none" and req.mode == "base":
+    if f0_ignored:
+        note = "Mô hình này không có nhánh cao độ: mục tiêu cao độ bị bỏ qua, mô hình tự chọn cao độ."
+    elif req.f0.type != "none" and req.mode == "base":
         note = "Mô hình gốc không có nhánh F0 — mục tiêu cao độ bị bỏ qua."
-    elif retune_after and req.mode != "base":
-        note = ("Mô hình này chỉ học âm sắc. Cao độ được chỉnh sau khi sinh bằng xử lý tín hiệu, không phải mô hình tự sinh: "
-                "đàn bầu áp đúng đường cao độ (PSOLA); đàn tranh và sáo trúc chỉ dịch giọng cả clip về nốt mục tiêu "
-                "(phase vocoder), vì PSOLA làm mất tiếng gảy/tiếng hơi. Nghe cả hai làn để so sánh.")
     else:
         note = None
 
@@ -302,7 +382,7 @@ def _readable_targets(targets) -> List[str]:
 async def status():
     s, a = ENGINE.status, ENGINE.arch
     if a["arch"] == "run3" and not a.get("USE_F0", True):
-        f0_mode = "không (chỉ âm sắc); cao độ chỉnh sau khi sinh bằng PSOLA"
+        f0_mode = "không có (run6 chỉ học âm sắc; mô hình tự chọn cao độ)"
     elif a["arch"] == "run3":
         f0_mode = "FiLM + token cao độ trong cross-attention" if a.get("F0_CROSS_ATTN") else "FiLM"
     else:
@@ -315,6 +395,7 @@ async def status():
         "base_model": model_engine.MODEL_ID,
         "lora": {"r": a["LORA_R"], "alpha": a["LORA_ALPHA"], "targets": _readable_targets(a["LORA_TARGETS"])},
         "f0_mode": f0_mode, "arch": a["arch"],
+        "eval": EVAL_SUMMARY if a.get("run") == "run6" else None,
         "sample_rate": ENGINE.sampling_rate,
     }
 
@@ -329,7 +410,12 @@ async def load():
 
 @app.get("/api/presets")
 async def presets():
-    return {"instruments": INSTRUMENTS, "presets": PRESETS}
+    return {"instruments": INSTRUMENTS, "presets": PRESETS, "attr_control": ATTR_CONTROL}
+
+
+@app.post("/api/caption")
+async def caption(req: CaptionRequest):
+    return compose_caption(req)
 
 
 @app.post("/api/generate")
