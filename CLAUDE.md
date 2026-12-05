@@ -31,7 +31,15 @@ load fails loudly (strict unexpected/missing-key checks). There is no synthetic-
 top-p 0.92 (also used by run2 and the first run3 runs) drives the LoRA model into silent codes: −16 dB decay
 and 13% near-silent frames on the run3 checkpoint, vs +0.2 dB / 0% with the defaults. Run with `.venv/Scripts/python src/gui/run.py` (http://localhost:7860;
 `MUSICGEN_VN_DEVICE=cpu|cuda` to force a device; default is CUDA fp16 when ≥1.3 GB VRAM is free). Generated
-WAVs go to `outputs/studio/`; A/B mode also serves the notebook's `outputs/lora_inference/*_real_ref.wav`.
+WAVs go to `outputs/studio/`; A/B mode also serves a real test-split clip (rotating by seed) from
+`outputs/studio_refs/` — build it with `src/gui/make_reference_clips.py --export data/exports/<export>` (the old
+`outputs/lora_inference/*_real_ref.wav` were placeholders: sine tones / duplicated files; don't use them). The
+"Mô tả" attribute selectors call `POST /api/caption`, which builds captions in the run6 training vocabulary
+(timbre/vibrato short form, or the dataset attribute form from `preprocess/captions.py`); each selector shows how
+strongly run6 follows that attribute per instrument, from `ATTR_CONTROL` in `app.py` (copied from the Kaggle
+attribute-control eval; update it if re-measured). Studio has no pitch control at all (removed at the user's request:
+the model can't control pitch and the post-generation retune sounded poor); the API's `f0` field only matters for old
+run2–run4 checkpoints with an F0 conditioner.
 Don't assume other files mentioned in the planning docs exist; verify first.
 
 `src/pitch_retune/` (+ CLI `src/retune_audio.py`, tests `tests/test_pitch_retune.py`) is a **separate post-generation
@@ -39,12 +47,11 @@ pitch step**: the model generates without any pitch conditioning, then PSOLA (Pr
 or WORLD (`pyworld`) imposes a note-based target (`hold:C4`, `glide:Hò4>Xê4`, `vibrato:A4`, `melody:C4/1,D4/1`;
 Hò/Xự/Xang/Xê/Cống accepted). Pitch accuracy comes from signal processing, not the model — say so when reporting it.
 Default `method="auto"`: đàn bầu → PSOLA (follows the target contour, keeps timbre: Top-1 1.00 at ±7 st on real
-clips); đàn tranh / sáo trúc → `transpose` (phase-vocoder shift of the whole clip so its median hits the target median;
-keeps melody and timbre, Top-1 0.94–1.00). PSOLA on those two destroys the pluck/breath (real sáo trúc drops to
-0.38–0.50 Top-1, mostly classified as đàn bầu — even at 0 st), so don't switch them back without re-measuring. WORLD
-loses voicing on generated audio; comparison only. In Studio, when the checkpoint has no pitch conditioner (run6) and
-the user sets a pitch target, `app.py` returns the raw LoRA take plus a `retuned` lane with before/after accuracy and
-the method used, and a note saying the pitch comes from signal processing.
+clips); đàn tranh → PSOLA too (on 64 run6 clips, CREPE-measured: 3.4 c median, Top-1 0.98, vs transpose 25 c with
+31% octave errors); sáo trúc → `transpose` (phase-vocoder shift of the whole clip so its median hits the target
+median; keeps melody and timbre, Top-1 0.98, but only 33% < 20 c). PSOLA on sáo trúc destroys the breath (Top-1
+0.23 on generated, 0.38–0.50 on real clips, mostly classified as đàn bầu), so don't switch it without re-measuring. WORLD
+loses voicing on generated audio; comparison only. It is a standalone CLI/library only; Studio no longer uses it.
 
 ### Planning docs vs. reality — read this before trusting any spec number
 
@@ -128,7 +135,7 @@ Known, verified divergences between the plan and the real code (check before ass
 # Web Studio (http://localhost:7860), runs checkpoints/run6 by default
 .venv/bin/python src/gui/run.py
 
-# Post-generation pitch step on a WAV (method auto: dan bau -> psola, dan tranh/sao truc -> transpose)
+# Post-generation pitch step on a WAV (method auto: dan bau/dan tranh -> psola, sao truc -> transpose)
 .venv/bin/python src/retune_audio.py --input outputs/studio/x.wav --instrument dan_bau --target "glide:Hò4>Xê4"
 
 # Docsify docs preview (serves docs/, auto-increments port from 3004)
