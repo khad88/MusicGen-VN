@@ -90,7 +90,7 @@ class RetuneTest(unittest.TestCase):
         target = build_target("hold:C5", len(x) / SR)
         self.assertEqual(retune(x, SR, target, instrument="dan_bau")[1]["method"], "psola")
         self.assertEqual(retune(x, SR, target, instrument="sao_truc")[1]["method"], "transpose")
-        self.assertEqual(retune(x, SR, target, instrument="dan_tranh")[1]["method"], "transpose")
+        self.assertEqual(retune(x, SR, target, instrument="dan_tranh")[1]["method"], "psola")
 
     def test_bad_method(self):
         with self.assertRaises(ValueError):

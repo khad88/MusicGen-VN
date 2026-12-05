@@ -7,7 +7,7 @@ Các cách:
 - ``transpose``: dịch giọng cả clip bằng phase vocoder sao cho cao độ trung vị khớp trung vị của mục tiêu; giữ giai
   điệu và âm sắc gốc (sáo trúc / đàn tranh vẫn 0,94–1,00), nhưng không áp hình dạng đường cao độ.
 - ``world``: vocoder WORLD; thường mất phần có cao độ trên audio sinh ra, chỉ để so sánh.
-- ``auto``: đàn bầu -> psola; đàn tranh, sáo trúc -> transpose (bảng đo ở PROPOSAL_VS_IMPLEMENTATION.md).
+- ``auto``: đàn bầu, đàn tranh -> psola; sáo trúc -> transpose (bảng đo ở PROPOSAL_VS_IMPLEMENTATION.md).
 """
 
 from __future__ import annotations
@@ -27,7 +27,9 @@ from preprocess.instruments import f0_search_range  # noqa: E402  (dải cao đ�
 
 DEFAULT_RANGE = (60.0, 2100.0)
 METHODS = ("auto", "psola", "transpose", "world")
-AUTO_METHOD = {"dan_bau": "psola", "dan_tranh": "transpose", "sao_truc": "transpose"}
+# Chọn theo đo trên 64 clip run6/nhạc cụ (eval_hybrid_p3p4, CREPE): PSOLA giữ âm sắc đàn bầu và đàn tranh
+# (Top-1 1.00 / 0.98), nhưng làm hỏng sáo trúc (Top-1 0.23) nên sáo trúc chỉ dịch giọng cả đoạn.
+AUTO_METHOD = {"dan_bau": "psola", "dan_tranh": "psola", "sao_truc": "transpose"}
 
 
 def _range(instrument: Optional[str]) -> Tuple[float, float]:
