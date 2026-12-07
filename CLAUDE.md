@@ -14,14 +14,15 @@ Code layout:
   Streamlit app, splitting, exporting/uploading a Hugging Face AudioFolder dataset), plus the Web Studio (`src/gui/`).
   No training code lives in `src/` (`chore: remove train_lora, inference_lora, and test_lora_training`).
 - `notebooks/` — everything model-related, one notebook per Kaggle run (no `.py` equivalent). The current model is
-  `run6_lora_timbre_v5.ipynb`; `run1_*`…`run5_*` and `eval_run4_top1_fad.ipynb` are records of earlier runs, left as
-  they ran. `LoRA_MusicGen_VN.ipynb` is the original run1-era notebook (stale; don't treat it as current).
+  `run7_lora_eq_aug.ipynb` (its attribute-control eval: `eval_attr_run7.ipynb`); `run1_*`…`run6_*` and
+  `eval_run4_top1_fad.ipynb` are records of earlier runs, left as they ran. `LoRA_MusicGen_VN.ipynb` is the original run1-era notebook (stale; don't treat it as current).
 - `src/pitch_retune/` — post-generation pitch step (signal processing, separate from the model), see below.
 
 `src/gui/` is the "Web Studio" (FastAPI + vanilla JS, not Gradio as the planning docs say). It runs the
-**real** checkpoint. `src/gui/model_engine.py` prefers `checkpoints/run6/musicgen_vn_lora_best.pt` (timbre-only LoRA:
+**real** checkpoint. `src/gui/model_engine.py` prefers `checkpoints/run7/musicgen_vn_lora_best.pt` (timbre-only LoRA:
 `USE_F0=False`, LoRA r=16 on q/v/out self-attn + k/v/out cross-attn + fc1/fc2, no pitch conditioner — the current best
-model, see `notebooks/run6_lora_timbre_v5.ipynb`), then run4, then run3. For run3/run4 it rebuilds from the sibling `.json` written by
+model, see `notebooks/run7_lora_eq_aug.ipynb`; same architecture as run6), then run6, run4, run3. The run7 `.json`
+says `"run": "run7_attr"`; the engine normalises it to `run7`. For run3/run4 it rebuilds from the sibling `.json` written by
 `notebooks/run4_lora_f0_pitchshift.ipynb` / `run3_lora_f0_v3.ipynb` (same architecture) (LoRA target regex + rank, `F0Conditioner` with FiLM + cross-attention pitch
 tokens, semitone grid, zero grid = "no pitch target"); otherwise it falls back to the run2 layout
 (`checkpoints/musicgen_vn_lora.pt`: `F0TrajectoryEncoder` + LoRA r=16 on q/k/v, FiLM only). `MUSICGEN_VN_CKPT`
@@ -33,11 +34,16 @@ and 13% near-silent frames on the run3 checkpoint, vs +0.2 dB / 0% with the defa
 `MUSICGEN_VN_DEVICE=cpu|cuda` to force a device; default is CUDA fp16 when ≥1.3 GB VRAM is free). Generated
 WAVs go to `outputs/studio/`; A/B mode also serves a real test-split clip (rotating by seed) from
 `outputs/studio_refs/` — build it with `src/gui/make_reference_clips.py --export data/exports/<export>` (the old
-`outputs/lora_inference/*_real_ref.wav` were placeholders: sine tones / duplicated files; don't use them). The
-"Mô tả" attribute selectors call `POST /api/caption`, which builds captions in the run6 training vocabulary
-(timbre/vibrato short form, or the dataset attribute form from `preprocess/captions.py`); each selector shows how
-strongly run6 follows that attribute per instrument, from `ATTR_CONTROL` in `app.py` (copied from the Kaggle
-attribute-control eval; update it if re-measured). Studio has no pitch control at all (removed at the user's request:
+`outputs/lora_inference/*_real_ref.wav` were placeholders: sine tones / duplicated files; don't use them). The UI is a
+two-column page: settings panel on the left (instrument → "Mô tả" attributes → mode → sampling, with the generate
+button pinned at the panel bottom), results on the right (empty state = quick starts + the test results from
+`EVAL_SUMMARY`). The attribute chips call `POST /api/caption`, which builds captions in the run6/run7 training
+vocabulary (timbre/vibrato short form, or the dataset attribute form from `preprocess/captions.py`); each attribute
+shows how strongly the model follows it for the selected instrument, from `ATTR_CONTROL` in `app.py` (copied from
+`eval_attr_run7`; update it if re-measured). Attributes the model follows significantly are listed first, the rest
+are folded under "Thuộc tính khác". Mode "Cặp ấm / sáng" is client-side: two `lora` calls with the same seed whose
+captions differ only by "warm, mellow" / "bright, clear"; `analyse()` returns `centroid_hz` so the lanes show the
+measured brightness. Studio has no pitch control at all (removed at the user's request:
 the model can't control pitch and the post-generation retune sounded poor); the API's `f0` field only matters for old
 run2–run4 checkpoints with an F0 conditioner.
 Don't assume other files mentioned in the planning docs exist; verify first.
@@ -72,12 +78,12 @@ Known, verified divergences between the plan and the real code (check before ass
 - **Dataset source.** The plan says `NTQAI/Vietnamese-Traditional-Music`; the repo builds its own dataset from
   YouTube solo recordings + review, on HF at `vn-traditional-instruments/vietnamese-traditional-instruments`.
   Revisions: `17b716d` (07/11, run1/run2), `66201ba` (25/11, run3), `4e97fc5` (28/11, run4/run5, Kaggle Dataset v4),
-  **`781a489` (29/11, v5, run6: 2,255 clips, 32 sources, 9 channels; Kaggle Dataset `vn-traditional-instruments-v5`)**.
+  **`781a489` (29/11, v5, run6/run7: 2,255 clips, 32 sources, 9 channels; Kaggle Dataset `vn-traditional-instruments-v5`)**.
   Notebooks pin the revision; re-uploads use `--replace` because sources move between splits.
 - **Sample rate: 32 kHz, not 24 kHz.** EnCodec of `musicgen-small` runs at 32 kHz / 50 fps; `export_hf_dataset.py`
   hard-rejects anything but 32000 Hz mono 128000 frames. Fix the docs, not the code.
 - **LoRA placement / rank.** The proposal says q/v self-attn + k/v cross-attn, r=16. run1/run2 hit q/k/v on both;
-  run3/run4 matched the proposal (r=4, chosen by val loss — every rank/LR was within 0.004). run5/run6 select by
+  run3/run4 matched the proposal (r=4, chosen by val loss — every rank/LR was within 0.004). run5–run7 select by
   Top-1/FAD on generated audio instead of loss and picked a broader layout: q/v/**out** self-attn + k/v/**out**
   cross-attn + **fc1/fc2**, r=16, α=32, LR 3e-4, early-stopped at epoch 2 (it overfits fast: val loss rises from epoch 2).
 - **Evaluation.** Val/test loss does not track how the audio sounds; use generated-audio metrics. Top-1 = logistic
@@ -91,6 +97,13 @@ Known, verified divergences between the plan and the real code (check before ass
   RPA 0.03–0.05 (the decoder predicts pitch from previous audio tokens under teacher forcing). History corruption and
   pitch-shift augmentation didn't change that. Technique tokens (`[uon_can]`…) not done (no labels; T5 frozen).
   Pitch control now = the separate `pitch_retune` step (hybrid, signal processing).
+- **Attribute control via captions (run7, not in the proposal).** run6 lost the base model's "bright/mellow" following
+  on đàn bầu/sáo trúc (win rate 0.56/0.47; base 0.72) because brightness was tied to recordings (60/81% between-source
+  variance). run7 = run6 + EQ-tilt augmentation (±3/±6 dB/oct around 1 kHz, p 0.5) with brightness labels and captions
+  recomputed after EQ: 0.84/1.00/0.91 (bầu/tranh/sáo), Top-1 unchanged, FAD-CLAP mean 1.10× run6 (đàn tranh 0.29 → 0.37),
+  best epoch 6. Caveats to keep when reporting: brightness is measured by the same centroid used for labels; for sáo
+  trúc most of the gain comes with playing ~2 semitones higher (centroid/F0 not significant); đàn tranh lost pace
+  control (0.75 → 0.59). Other attributes (register, vibrato, contour, phrase) are still not followed.
 - **Sampling.** Proposal's T=0.85 + top-p 0.92 makes LoRA fade to silence; use MusicGen defaults (T=1.0, top-k 250).
 
 ## Commands
@@ -132,7 +145,7 @@ Known, verified divergences between the plan and the real code (check before ass
 .venv/bin/hf auth login
 .venv/bin/python src/upload_hf_dataset.py --input "<export_dir>" --repo-id vn-traditional-instruments/vietnamese-traditional-instruments
 
-# Web Studio (http://localhost:7860), runs checkpoints/run6 by default
+# Web Studio (http://localhost:7860), runs checkpoints/run7 by default
 .venv/bin/python src/gui/run.py
 
 # Post-generation pitch step on a WAV (method auto: dan bau/dan tranh -> psola, sao truc -> transpose)
