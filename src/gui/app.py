@@ -40,6 +40,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))     # src/: dùng mô-đun chỉnh cao độ tách riêng
 from preprocess.captions import _sentence                        # noqa: E402  (cùng cách đặt câu với dataset)
 from preprocess.instruments import INSTRUMENTS as INSTRUMENT_META  # noqa: E402
+from preprocess.pitch_features import onset_rate                 # noqa: E402
 
 BASE_DIR = Path(__file__).resolve().parent
 TEMPLATES_DIR = BASE_DIR / "templates"
@@ -257,6 +258,7 @@ def analyse(audio: np.ndarray, sr: int) -> Dict[str, Any]:
         "peak": round(float(np.abs(audio).max()), 3),
         "rms_db": round(20 * np.log10(rms), 1),
         "centroid_hz": round(centroid, 1),
+        "onset_rate": round(onset_rate(audio, sr), 2),   # cùng cách đo với nhãn tốc độ của dataset
         "duration": round(len(audio) / sr, 2),
     }
 

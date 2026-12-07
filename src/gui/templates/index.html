@@ -69,7 +69,6 @@
       <div class="panel-foot">
         <p class="error" id="error" role="alert" hidden></p>
         <button type="button" class="go" id="goBtn">Sinh âm thanh</button>
-        <p class="go-note" id="goNote"></p>
       </div>
     </aside>
 
@@ -94,6 +93,10 @@
       <div class="score" id="score" hidden>
         <div class="ruler-row"><div></div><canvas id="ruler" height="22" aria-hidden="true"></canvas></div>
         <div id="lanes"></div>
+        <details class="metrics" id="metricsBox">
+          <summary>Thông số đo</summary>
+          <div class="metrics-wrap"><table id="metricsTable"></table></div>
+        </details>
         <div class="legend">
           <label><input type="checkbox" id="overlay" checked /> Hiện đường giai điệu</label>
         </div>

@@ -89,7 +89,6 @@
     ];
     $("#modelInfo").innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd>${escapeHtml(v ?? "—")}</dd>`).join("");
     $("#reloadBtn").hidden = s.state !== "error";
-    updateGoNote();
   }
   $("#reloadBtn").addEventListener("click", async () => { await fetch("/api/load", { method: "POST" }); poll(); });
 
@@ -207,7 +206,6 @@
     $$("#modeSeg button").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.mode === mode)));
     if (mode === "pair" && state.attrs.brightness) { delete state.attrs.brightness; composeCaption(); }
     if (state.byId[state.inst]) renderAttrs();
-    updateGoNote();
   }
   $$("#modeSeg button").forEach((b) => b.addEventListener("click", () => setMode(b.dataset.mode)));
 
@@ -217,7 +215,7 @@
   function setRange(sel, v) { const r = $(sel); r.value = v; r.dispatchEvent(new Event("input")); }
   Object.keys(fmts).forEach((id) => {
     const r = $("#" + id), out = $("#" + id + "Out");
-    const sync = () => { out.textContent = fmts[id](r.value); paintRange(r); updateTweakSummary(); if (id === "dur") updateGoNote(); };
+    const sync = () => { out.textContent = fmts[id](r.value); paintRange(r); updateTweakSummary(); };
     r.addEventListener("input", sync); sync();
   });
   $("#seed").addEventListener("input", updateTweakSummary);
@@ -227,15 +225,10 @@
     $("#tweakSummary").textContent = `${num($("#dur").value, 1)} giây${s ? " · mã " + s : ""}`;
   }
 
-  // ------------------------------------------------------------------ timing estimate
+  // ------------------------------------------------------------------ timing (only drives the progress bar)
   const rtfGuess = () => store.get("rtf", null) || ((state.status?.device || "").startsWith("cuda") ? 3 : 7.5);
   const passes = () => (state.mode === "compare" || state.mode === "pair" ? 2 : 1);
   const estimate = () => passes() * (Number($("#dur").value) * rtfGuess() + 1.5);
-  function updateGoNote() {
-    const s = state.status?.state;
-    $("#goNote").textContent = s === "ready" ? `Khoảng ${Math.round(estimate())} giây trên ${deviceName(state.status.device)}`
-      : s === "error" ? "Mô hình chưa nạp được" : "Đang chờ mô hình nạp xong";
-  }
 
   // ------------------------------------------------------------------ generate
   async function callGenerate(body) {
@@ -298,7 +291,7 @@
       const est = estimate(), t0 = performance.now();
       busyTimer = setInterval(() => {
         const sec = (performance.now() - t0) / 1000;
-        $("#pendingTime").textContent = `${num(sec, 0)} giây, dự kiến khoảng ${Math.round(est)} giây`;
+        $("#pendingTime").textContent = `${num(sec, 0)} giây`;
         $("#pendingBar").style.width = `${Math.min(96, 100 * (1 - Math.exp(-sec / (est * 0.7))))}%`;
       }, 200);
     } else if (state.current) {
@@ -320,10 +313,38 @@
     $("#takeNote").hidden = !note; $("#takeNote").textContent = note;
     const lanes = $("#lanes"); lanes.innerHTML = "";
     d.variants.forEach((v) => lanes.appendChild(buildLane(v, d)));
+    renderMetrics(d);
     $("#score").hidden = false; $("#empty").hidden = true;
     renderHistory();
     requestAnimationFrame(() => { drawRuler(); $$(".lane").forEach(drawLane); });
   }
+
+  // Bảng thông số đo trên chính các file vừa sinh (mỗi cột một làn), mặc định thu gọn; nhớ trạng thái mở/đóng.
+  const WESTERN = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"];
+  const noteName = (hz) => { const m = Math.round(69 + 12 * Math.log2(hz / 440)); return WESTERN[((m % 12) + 12) % 12] + (Math.floor(m / 12) - 1); };
+  function pitchSpread(track) {   // khoảng cao độ chính (10–90%), bán cung
+    const v = track.filter((x) => x != null).sort((a, b) => a - b);
+    if (v.length < 10) return null;
+    const q = (p) => v[Math.min(v.length - 1, Math.floor(p * v.length))];
+    return 12 * Math.log2(q(0.9) / q(0.1));
+  }
+  const METRICS = [
+    ["Độ sáng (trọng tâm phổ)", (a) => a.centroid_hz, (x) => `${num(x, 0)} Hz`],
+    ["Cao độ giữa", (a) => a.median_f0, (x) => `${num(x, 0)} Hz (${noteName(x)})`],
+    ["Khoảng cao độ", (a) => pitchSpread(a.f0_track), (x) => `${num(x, 1)} bán cung`],
+    ["Số nốt mỗi giây", (a) => a.onset_rate, (x) => num(x, 1)],
+    ["Độ to trung bình", (a) => a.rms_db, (x) => `${num(x, 1)} dB`],
+    ["Phần có cao độ rõ", (a) => a.voiced_ratio, (x) => `${Math.round(x * 100)}%`],
+  ];
+  function renderMetrics(d) {
+    const head = `<tr><th></th>${d.variants.map((v) => `<th scope="col">${escapeHtml(LANE_NAMES[v.key] || v.label)}</th>`).join("")}</tr>`;
+    const rows = METRICS.map(([label, get, fmt]) => `<tr><th scope="row">${label}</th>${d.variants.map((v) => {
+      const x = get(v.analysis); return `<td>${x == null || !Number.isFinite(x) ? "—" : fmt(x)}</td>`; }).join("")}</tr>`);
+    const time = `<tr><th scope="row">Thời gian sinh</th>${d.variants.map((v) => `<td>${v.elapsed != null ? num(v.elapsed, 1) + " giây" : "—"}</td>`).join("")}</tr>`;
+    $("#metricsTable").innerHTML = `<thead>${head}</thead><tbody>${rows.join("")}${time}</tbody>`;
+  }
+  $("#metricsBox").open = store.get("metricsOpen", false);
+  $("#metricsBox").addEventListener("toggle", () => store.set("metricsOpen", $("#metricsBox").open));
 
   const LANE_NAMES = {
     lora: "MusicGen-VN", base: "Mô hình gốc", real: "Tiếng đàn thật",

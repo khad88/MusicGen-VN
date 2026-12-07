@@ -43,8 +43,10 @@ asked for this); `EVAL_SUMMARY` only appears inside the collapsed "Thông tin m�
 dataset attribute form from `preprocess/captions.py`). `ATTR_CONTROL` in `app.py` (copied from `eval_attr_run7`;
 update it if re-measured) decides the grouping: attributes the model follows significantly for the selected
 instrument are shown first, the rest are folded under "Thêm tùy chọn". Mode "Ấm và sáng" is client-side: two `lora`
-calls with the same seed whose captions differ only by "warm, mellow" / "bright, clear". `analyse()` also returns
-`centroid_hz` (not shown in the UI). Studio has no pitch control at all (removed at the user's request:
+calls with the same seed whose captions differ only by "warm, mellow" / "bright, clear". Under the lanes, a
+"Thông số đo" table (collapsed by default, open state remembered) compares the clips: centroid, median pitch, pitch
+spread, onsets/s (`preprocess.pitch_features.onset_rate`, same as the dataset's pace label, so it overcounts on
+sustained/breathy notes), RMS, voiced ratio, generation time — all from `analyse()`. No time estimate is shown. Studio has no pitch control at all (removed at the user's request:
 the model can't control pitch and the post-generation retune sounded poor); the API's `f0` field only matters for old
 run2–run4 checkpoints with an F0 conditioner.
 Don't assume other files mentioned in the planning docs exist; verify first.
