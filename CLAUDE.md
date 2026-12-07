@@ -36,14 +36,15 @@ WAVs go to `outputs/studio/`; A/B mode also serves a real test-split clip (rotat
 `outputs/studio_refs/` — build it with `src/gui/make_reference_clips.py --export data/exports/<export>` (the old
 `outputs/lora_inference/*_real_ref.wav` were placeholders: sine tones / duplicated files; don't use them). The UI is a
 two-column page: settings panel on the left (instrument → "Mô tả" attributes → mode → sampling, with the generate
-button pinned at the panel bottom), results on the right (empty state = quick starts + the test results from
-`EVAL_SUMMARY`). The attribute chips call `POST /api/caption`, which builds captions in the run6/run7 training
-vocabulary (timbre/vibrato short form, or the dataset attribute form from `preprocess/captions.py`); each attribute
-shows how strongly the model follows it for the selected instrument, from `ATTR_CONTROL` in `app.py` (copied from
-`eval_attr_run7`; update it if re-measured). Attributes the model follows significantly are listed first, the rest
-are folded under "Thuộc tính khác". Mode "Cặp ấm / sáng" is client-side: two `lora` calls with the same seed whose
-captions differ only by "warm, mellow" / "bright, clear"; `analyse()` returns `centroid_hz` so the lanes show the
-measured brightness. Studio has no pitch control at all (removed at the user's request:
+button pinned at the panel bottom), results on the right (empty state = quick starts). The UI is for end users:
+keep its text short and plain — no metrics, win rates, CFG/seed jargon or method explanations on the page (the user
+asked for this); `EVAL_SUMMARY` only appears inside the collapsed "Thông tin mô hình" footer. The attribute chips call
+`POST /api/caption`, which builds captions in the run6/run7 training vocabulary (timbre/vibrato short form, or the
+dataset attribute form from `preprocess/captions.py`). `ATTR_CONTROL` in `app.py` (copied from `eval_attr_run7`;
+update it if re-measured) decides the grouping: attributes the model follows significantly for the selected
+instrument are shown first, the rest are folded under "Thêm tùy chọn". Mode "Ấm và sáng" is client-side: two `lora`
+calls with the same seed whose captions differ only by "warm, mellow" / "bright, clear". `analyse()` also returns
+`centroid_hz` (not shown in the UI). Studio has no pitch control at all (removed at the user's request:
 the model can't control pitch and the post-generation retune sounded poor); the API's `f0` field only matters for old
 run2–run4 checkpoints with an F0 conditioner.
 Don't assume other files mentioned in the planning docs exist; verify first.

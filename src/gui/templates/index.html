@@ -16,7 +16,6 @@
 
   <header class="topbar">
     <p class="wordmark">MusicGen-VN <span>Studio</span></p>
-    <p class="model-pill" id="modelPill" hidden></p>
     <div class="topbar-right">
       <p class="status" id="status" data-state="idle"><span class="status-dot" aria-hidden="true"></span><span id="statusText">Đang kết nối tới server…</span></p>
       <button type="button" class="icon-btn" id="themeBtn" aria-label="Đổi giao diện sáng hoặc tối">
@@ -35,36 +34,33 @@
 
       <section class="step" aria-labelledby="stepDesc">
         <h2 id="stepDesc"><span class="n">2</span>Mô tả</h2>
-        <p class="hint" id="capHint"></p>
         <div class="attrs" id="attrMain"></div>
         <details class="more" id="attrMoreBox">
-          <summary>Thuộc tính khác <span>mô hình chưa bám chắc với nhạc cụ này</span></summary>
+          <summary>Thêm tùy chọn <span>(hiệu quả chưa rõ)</span></summary>
           <div class="attrs" id="attrMore"></div>
         </details>
         <label class="prompt">
-          <span class="field-label">Câu gửi cho mô hình <button type="button" class="link" id="resetPrompt">Về câu mặc định</button></span>
+          <span class="field-label">Câu mô tả (tiếng Anh) <button type="button" class="link" id="resetPrompt">Về câu mặc định</button></span>
           <textarea id="prompt" rows="3" maxlength="400" spellcheck="false"></textarea>
-          <span class="hint" id="promptHint">Câu được ghép theo đúng cách đặt câu lúc huấn luyện; có thể sửa tay. T5 không đọc được dấu tiếng Việt nên câu viết tiếng Anh, tên nhạc cụ không dấu.</span>
         </label>
       </section>
 
       <section class="step" aria-labelledby="stepGen">
         <h2 id="stepGen"><span class="n">3</span>Sinh âm thanh</h2>
         <div class="modes" id="modeSeg" role="radiogroup" aria-labelledby="stepGen">
-          <button type="button" role="radio" data-mode="lora"><b>MusicGen-VN</b><span>Một clip từ mô hình đã tinh chỉnh</span></button>
-          <button type="button" role="radio" data-mode="compare"><b>So sánh</b><span>Mô hình gốc, MusicGen-VN và một clip thật</span></button>
-          <button type="button" role="radio" data-mode="pair"><b>Cặp ấm / sáng</b><span>Cùng seed, chỉ khác "mellow" và "bright"</span></button>
-          <button type="button" role="radio" data-mode="base"><b>Mô hình gốc</b><span>MusicGen-small chưa tinh chỉnh</span></button>
+          <button type="button" role="radio" data-mode="lora"><b>Một bản</b><span>Sinh một đoạn nhạc</span></button>
+          <button type="button" role="radio" data-mode="compare"><b>So sánh</b><span>Với mô hình gốc và tiếng đàn thật</span></button>
+          <button type="button" role="radio" data-mode="pair"><b>Ấm và sáng</b><span>Cùng một đoạn, hai màu tiếng</span></button>
+          <button type="button" role="radio" data-mode="base"><b>Mô hình gốc</b><span>Chưa học nhạc cụ Việt</span></button>
         </div>
 
         <details class="tweaks" id="tweaks">
-          <summary>Tham số lấy mẫu <span id="tweakSummary"></span></summary>
+          <summary>Tùy chỉnh <span id="tweakSummary"></span></summary>
           <div class="knobs">
             <label class="knob"><span>Độ dài</span><input type="range" id="dur" min="1" max="8" step="0.5" value="4" /><output id="durOut"></output></label>
-            <label class="knob"><span>Bám câu mô tả (CFG)</span><input type="range" id="cfg" min="1" max="8" step="0.5" value="3.5" /><output id="cfgOut"></output></label>
-            <label class="knob"><span>Nhiệt độ</span><input type="range" id="temp" min="0.3" max="1.5" step="0.05" value="1" /><output id="tempOut"></output></label>
-            <label class="knob"><span>Top-p (1 = tắt)</span><input type="range" id="topp" min="0.5" max="1" step="0.01" value="1" /><output id="toppOut"></output></label>
-            <label class="knob seed"><span>Seed</span><input type="number" id="seed" min="0" placeholder="Ngẫu nhiên" /><button type="button" class="link" id="seedRandom">Ngẫu nhiên</button></label>
+            <label class="knob"><span>Bám sát mô tả</span><input type="range" id="cfg" min="1" max="8" step="0.5" value="3.5" /><output id="cfgOut"></output></label>
+            <label class="knob"><span>Độ ngẫu hứng</span><input type="range" id="temp" min="0.3" max="1.5" step="0.05" value="1" /><output id="tempOut"></output></label>
+            <label class="knob seed"><span>Mã ngẫu nhiên</span><input type="number" id="seed" min="0" placeholder="Tự chọn" /><button type="button" class="link" id="seedRandom">Đổi</button></label>
           </div>
         </details>
       </section>
@@ -88,29 +84,23 @@
       <div class="empty" id="empty">
         <p class="empty-lead">Chọn nhạc cụ, mô tả nếu muốn, rồi bấm <b>Sinh âm thanh</b>. Hoặc thử nhanh:</p>
         <div class="quick" id="suggest"></div>
-        <div class="evalcard" id="evalCard" hidden>
-          <h3>Mô hình đang chạy đo được gì (tập test, người chơi chưa gặp)</h3>
-          <dl id="evalList"></dl>
-        </div>
       </div>
 
       <div class="pending" id="pending" hidden>
         <p class="pending-time" id="pendingTime"></p>
         <div class="pending-bar"><span id="pendingBar"></span></div>
-        <p class="hint" id="pendingHint"></p>
       </div>
 
       <div class="score" id="score" hidden>
         <div class="ruler-row"><div></div><canvas id="ruler" height="22" aria-hidden="true"></canvas></div>
         <div id="lanes"></div>
         <div class="legend">
-          <span><svg viewBox="0 0 24 8" aria-hidden="true"><path d="M0 4h24" class="lg-meas"/></svg>Cao độ đo được (pYIN)</span>
-          <label><input type="checkbox" id="overlay" checked /> Vẽ cao độ lên phổ</label>
+          <label><input type="checkbox" id="overlay" checked /> Hiện đường giai điệu</label>
         </div>
       </div>
 
       <div class="history" id="history" hidden>
-        <h3>Các lần sinh trước trong phiên này</h3>
+        <h3>Đã sinh trước đó</h3>
         <ol id="historyList"></ol>
       </div>
     </main>

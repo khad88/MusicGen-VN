@@ -79,9 +79,9 @@ INSTRUMENT_BY_ID = {i["id"]: i for i in INSTRUMENTS}
 PRESETS: List[Dict[str, Any]] = []
 for _inst, _seed in (("dan_bau", 7), ("dan_tranh", 2), ("sao_truc", 1)):
     PRESETS += [
-        {"label": "So với mô hình gốc và clip thật", "instrument": _inst, "mode": "compare", "attrs": {},
+        {"label": "So với mô hình gốc và tiếng thật", "instrument": _inst, "mode": "compare", "attrs": {},
          "cfg_scale": 3.5, "temperature": 1.0, "seed": _seed},
-        {"label": "Cặp tiếng ấm / tiếng sáng", "instrument": _inst, "mode": "pair", "attrs": {},
+        {"label": "Tiếng ấm và tiếng sáng", "instrument": _inst, "mode": "pair", "attrs": {},
          "cfg_scale": 3.5, "temperature": 1.0, "seed": _seed + 10},
     ]
 PRESETS.append({"label": "Thổi nhanh", "instrument": "sao_truc", "mode": "lora", "attrs": {"pace": "fast"},

@@ -13,11 +13,6 @@
   const sentenceCase = (s) => s.replace(/(?<=\s)\S/g, (c) => c.toLowerCase());
   const escapeHtml = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
-  // ------------------------------------------------------------------ pitch helpers (chỉ để hiển thị cao độ đo được)
-  const WESTERN = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"];
-  const hzToMidi = (hz) => 69 + 12 * Math.log2(hz / 440);
-  const nearestWestern = (hz) => { const m = Math.round(hzToMidi(hz)); return WESTERN[((m % 12) + 12) % 12] + (Math.floor(m / 12) - 1); };
-
   // ------------------------------------------------------------------ attributes the caption can carry
   // key = trường của POST /api/caption; thứ tự hiển thị trong từng nhóm giữ theo danh sách này.
   const ATTRS = [
@@ -81,8 +76,6 @@
       error: "Không nạp được mô hình. Xem Thông tin mô hình ở cuối trang.",
     }[s.state];
     setStatus(s.state, text);
-    const pill = $("#modelPill");
-    pill.hidden = !s.run; pill.textContent = s.run ? `LoRA ${s.run}` : "";
     const rows = [
       ["Mô hình nền", s.base_model],
       ["Checkpoint", s.checkpoint + (s.checkpoint_mb ? `, ${num(s.checkpoint_mb, 1)} MB` : "")],
@@ -91,12 +84,11 @@
       ["Tham số đã huấn luyện", s.trainable_params ? s.trainable_params.toLocaleString("vi-VN") : "—"],
       ["Thiết bị", s.state === "ready" ? `${deviceName(s.device)}, ${s.dtype}` : "—"],
       ["Thời gian nạp", s.load_seconds ? `${num(s.load_seconds, 1)} s` : "—"],
+      ...(s.eval || []),
       ...(s.state === "error" ? [["Lỗi", s.message]] : []),
     ];
     $("#modelInfo").innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd>${escapeHtml(v ?? "—")}</dd>`).join("");
     $("#reloadBtn").hidden = s.state !== "error";
-    $("#evalCard").hidden = !s.eval;
-    if (s.eval) $("#evalList").innerHTML = s.eval.map(([k, v]) => `<dt>${escapeHtml(k)}</dt><dd>${escapeHtml(v)}</dd>`).join("");
     updateGoNote();
   }
   $("#reloadBtn").addEventListener("click", async () => { await fetch("/api/load", { method: "POST" }); poll(); });
@@ -138,28 +130,17 @@
   }
 
   // ------------------------------------------------------------------ attributes
-  // Mỗi thuộc tính: nhãn mức bám đo được với nhạc cụ đang chọn. Thuộc tính mô hình bám (có ý nghĩa thống kê) đặt lên trên,
-  // phần còn lại gói trong "Thuộc tính khác" để không gợi ý những thứ mô hình chưa làm được.
-  const ctlOf = (key) => state.attrControl[key]?.[state.inst];
-  const followed = (key) => { const m = ctlOf(key); return !!(m && m.sig && m.win > 0.5); };
-  function tagFor(key) {
-    const m = ctlOf(key);
-    if (!m) return "";
-    const strong = m.sig && m.win >= 0.7, weak = m.sig && m.win > 0.5 && !strong;
-    const cls = strong ? "ok" : weak ? "weak" : "no";
-    const txt = strong ? `bám ${Math.round(m.win * 100)}%` : weak ? `bám yếu ${Math.round(m.win * 100)}%` : "chưa bám";
-    const title = `Win rate ${num(m.win, 2)} (0,5 = như không nói)${m.sig ? ", có ý nghĩa thống kê" : ", không có ý nghĩa thống kê"}`;
-    return `<em class="attr-tag ${cls}" title="${escapeHtml(title)}">${txt}${m.note ? "*" : ""}</em>`;
-  }
+  // Thuộc tính mô hình làm theo được với nhạc cụ đang chọn (đo trên Kaggle, ATTR_CONTROL trong app.py) hiện trước;
+  // phần còn lại gói trong "Thêm tùy chọn". Giao diện cho người dùng nên không hiện số liệu đo ở đây.
+  const followed = (key) => { const m = state.attrControl[key]?.[state.inst]; return !!(m && m.sig && m.win > 0.5); };
   function attrRow(a) {
-    const cur = state.attrs[a.key] ?? "", m = ctlOf(a.key);
+    const cur = state.attrs[a.key] ?? "";
     const locked = state.mode === "pair" && a.key === "brightness";
     const chips = [["", "Bất kỳ"], ...a.opts].map(([v, l]) =>
       `<button type="button" role="radio" data-v="${v}" aria-checked="${String(cur === v && !locked)}"${locked ? " disabled" : ""}>${l}</button>`).join("");
     return `<div class="attr" data-key="${a.key}">
-      <div class="attr-head"><span>${a.label}</span>${tagFor(a.key)}</div>
+      <div class="attr-head"><span>${a.label}</span></div>
       <div class="chips" role="radiogroup" aria-label="${a.label}">${chips}</div>
-      ${locked ? `<p class="attr-note">Chế độ cặp tự sinh cả hai mức ấm và sáng.</p>` : m?.note ? `<p class="attr-note">* ${escapeHtml(m.note)}</p>` : ""}
     </div>`;
   }
   function renderAttrs() {
@@ -173,10 +154,6 @@
       if (b.dataset.v) state.attrs[key] = b.dataset.v; else delete state.attrs[key];
       renderAttrs(); composeCaption();
     }));
-    const name = state.byId[state.inst].name.toLowerCase();
-    $("#capHint").textContent = main.length
-      ? `Với ${name}, phép đo cho thấy mô hình làm theo: ${main.map((a) => a.label.toLowerCase()).join(", ")}. Phần trăm = khả năng clip sinh ra thật sự khác theo đúng hướng câu yêu cầu (50% là như ngẫu nhiên).`
-      : `Với ${name}, chưa đo được thuộc tính nào mô hình làm theo rõ ràng; câu chủ yếu quyết định nhạc cụ.`;
   }
   const anyAttr = () => Object.keys(state.attrs).length > 0;
   function captionBody(attrs) {
@@ -203,8 +180,8 @@
 
   // ------------------------------------------------------------------ quick starts (bấm là sinh luôn)
   const QUICK_HINT = {
-    compare: "Ba làn: mô hình gốc, MusicGen-VN, một clip thật của người chơi chưa gặp",
-    pair: "Hai clip cùng seed, câu chỉ khác \"mellow\" và \"bright\"",
+    compare: "Nghe mô hình gốc, MusicGen-VN và tiếng đàn thật",
+    pair: "Cùng một đoạn, một bản ấm và một bản sáng",
   };
   function renderSuggestions() {
     const el = $("#suggest"); el.innerHTML = "";
@@ -230,15 +207,12 @@
     $$("#modeSeg button").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.mode === mode)));
     if (mode === "pair" && state.attrs.brightness) { delete state.attrs.brightness; composeCaption(); }
     if (state.byId[state.inst]) renderAttrs();
-    $("#promptHint").textContent = mode === "pair"
-      ? "Chế độ cặp ghép câu hai lần từ các thuộc tính đã chọn, một lần thêm \"warm, mellow\", một lần thêm \"bright, clear\"; câu sửa tay không được dùng."
-      : "Câu được ghép theo đúng cách đặt câu lúc huấn luyện; có thể sửa tay. T5 không đọc được dấu tiếng Việt nên câu viết tiếng Anh, tên nhạc cụ không dấu.";
     updateGoNote();
   }
   $$("#modeSeg button").forEach((b) => b.addEventListener("click", () => setMode(b.dataset.mode)));
 
   // ------------------------------------------------------------------ tweaks
-  const fmts = { dur: (v) => `${num(v, 1)} s`, cfg: (v) => num(v, 1), temp: (v) => num(v, 2), topp: (v) => num(v, 2) };
+  const fmts = { dur: (v) => `${num(v, 1)} s`, cfg: (v) => num(v, 1), temp: (v) => num(v, 2) };
   function paintRange(r) { r.style.setProperty("--p", ((r.value - r.min) / (r.max - r.min)) * 100 + "%"); }
   function setRange(sel, v) { const r = $(sel); r.value = v; r.dispatchEvent(new Event("input")); }
   Object.keys(fmts).forEach((id) => {
@@ -250,7 +224,7 @@
   $("#seedRandom").addEventListener("click", () => { $("#seed").value = Math.floor(Math.random() * 1e6); updateTweakSummary(); });
   function updateTweakSummary() {
     const s = $("#seed").value.trim();
-    $("#tweakSummary").textContent = `${num($("#dur").value, 1)} s · CFG ${num($("#cfg").value, 1)} · ${s ? "seed " + s : "seed ngẫu nhiên"}`;
+    $("#tweakSummary").textContent = `${num($("#dur").value, 1)} giây${s ? " · mã " + s : ""}`;
   }
 
   // ------------------------------------------------------------------ timing estimate
@@ -287,7 +261,7 @@
     const seedRaw = $("#seed").value.trim();
     const body = {
       instrument: state.inst, prompt: $("#prompt").value.trim() || null, mode: state.mode,
-      duration: +$("#dur").value, cfg_scale: +$("#cfg").value, temperature: +$("#temp").value, top_p: +$("#topp").value,
+      duration: +$("#dur").value, cfg_scale: +$("#cfg").value, temperature: +$("#temp").value, top_p: 1.0,
       seed: seedRaw === "" ? -1 : Math.max(0, parseInt(seedRaw, 10) || 0),
     };
     showError(null); setBusy(true);
@@ -308,7 +282,7 @@
   function showError(msg) { const e = $("#error"); e.hidden = !msg; e.textContent = msg || ""; }
   $("#goBtn").addEventListener("click", generate);
 
-  const MODE_TEXT = { lora: "MusicGen-VN", base: "mô hình gốc", compare: "so sánh mô hình gốc, MusicGen-VN và clip thật", pair: "cặp tiếng ấm / tiếng sáng cùng seed" };
+  const MODE_TEXT = { lora: "một bản", base: "mô hình gốc", compare: "so sánh", pair: "ấm và sáng" };
   let busyTimer;
   function setBusy(on) {
     state.busy = on;
@@ -320,9 +294,7 @@
     if (on) {
       pauseAll();
       $("#score").hidden = true; $("#takeNote").hidden = true; $("#empty").hidden = true;
-      $("#takeLine").innerHTML = `Đang sinh <b>${escapeHtml(state.byId[state.inst].name.toLowerCase())}</b>, ${MODE_TEXT[state.mode]}.`;
-      const frames = Math.round(Number($("#dur").value) * 50);
-      $("#pendingHint").textContent = `Mô hình sinh tuần tự ${frames} khung âm thanh EnCodec, mỗi khung 4 mã, rồi giải mã thành sóng 32 kHz.`;
+      $("#takeLine").innerHTML = `Đang sinh <b>${escapeHtml(state.byId[state.inst].name.toLowerCase())}</b>…`;
       const est = estimate(), t0 = performance.now();
       busyTimer = setInterval(() => {
         const sec = (performance.now() - t0) / 1000;
@@ -338,18 +310,13 @@
 
   // ------------------------------------------------------------------ results
   function renderTakeLine(d) {
-    const p = d.params;
-    $("#takeLine").innerHTML = `<b>${escapeHtml(sentenceCase(d.instrument_name))}</b>, ${MODE_TEXT[d.mode] || d.mode}. Seed ${d.seed}, CFG ${num(p.cfg_scale, 1)}, nhiệt độ ${num(p.temperature, 2)}, ${num(d.duration, 1)} giây.`;
+    $("#takeLine").innerHTML = `<b>${escapeHtml(sentenceCase(d.instrument_name))}</b> · ${MODE_TEXT[d.mode] || d.mode} · ${num(d.duration, 1)} giây · mã ${d.seed}`;
   }
   function showTake(d) {
     pauseAll();
     state.current = d;
     renderTakeLine(d);
-    let note = d.note || "";
-    if (d.mode === "pair") {
-      const [m, b] = d.variants.map((v) => v.analysis.centroid_hz);
-      if (m && b) note = `Độ sáng đo được (spectral centroid): tiếng sáng ${b > m ? "cao hơn" : "không cao hơn"} tiếng ấm ${num(Math.abs(b - m), 0)} Hz. Một cặp có thể ngược hướng; phép đo 32 cặp cho tỉ lệ đúng hướng như nhãn ở mục Độ sáng.`;
-    }
+    const note = "";
     $("#takeNote").hidden = !note; $("#takeNote").textContent = note;
     const lanes = $("#lanes"); lanes.innerHTML = "";
     d.variants.forEach((v) => lanes.appendChild(buildLane(v, d)));
@@ -359,18 +326,15 @@
   }
 
   const LANE_NAMES = {
-    lora: "MusicGen-VN", base: "Mô hình gốc", real: "Clip thật, tập test",
-    mellow: "Tiếng ấm (\"warm, mellow\")", bright: "Tiếng sáng (\"bright, clear\")",
+    lora: "MusicGen-VN", base: "Mô hình gốc", real: "Tiếng đàn thật",
+    mellow: "Tiếng ấm", bright: "Tiếng sáng",
   };
   function buildLane(v, take) {
     const lane = $("#laneTpl").content.firstElementChild.cloneNode(true);
     lane.dataset.key = v.key;
     $(".lane-name", lane).textContent = LANE_NAMES[v.key] || v.label;
     const a = v.analysis, facts = [];
-    if (v.elapsed != null) facts.push(`Sinh trong <b>${num(v.elapsed, 1)} s</b>, RTF ${num(v.rtf, 2)}`);
-    else facts.push(`Người chơi chưa gặp khi huấn luyện${v.label?.includes("nguồn ") ? ", " + escapeHtml(v.label.slice(v.label.indexOf("nguồn ")).replace(/\)$/, "")) : ""}`);
-    if (a.centroid_hz) facts.push(`Độ sáng (centroid) <b>${num(a.centroid_hz, 0)} Hz</b>`);
-    facts.push(a.median_f0 ? `Cao độ giữa <b>${num(a.median_f0, 0)} Hz</b> (${nearestWestern(a.median_f0)}), có cao độ ${Math.round(a.voiced_ratio * 100)}% thời gian` : "Không đo được cao độ rõ ràng");
+    facts.push(v.elapsed != null ? `Sinh trong ${num(v.elapsed, 1)} giây` : "Bản thu thật");
     $(".lane-facts", lane).innerHTML = facts.map((f) => `<li>${f}</li>`).join("");
     const dl = $(".lane-dl", lane); dl.href = v.audio_url; dl.setAttribute("download", v.audio_url.split("/").pop());
     if (v.prompt) dl.title = v.prompt;
@@ -503,14 +467,14 @@
 
 
   // ------------------------------------------------------------------ history
-  const HIST_MODE = { compare: "so sánh", base: "mô hình gốc", lora: "MusicGen-VN", pair: "cặp ấm/sáng" };
+  const HIST_MODE = MODE_TEXT;
   function renderHistory() {
     $("#history").hidden = state.history.length < 2;
     const ol = $("#historyList"); ol.innerHTML = "";
     state.history.forEach((d) => {
       const li = document.createElement("li"), b = document.createElement("button");
       b.type = "button"; b.setAttribute("aria-current", String(d === state.current));
-      b.innerHTML = `<span>${escapeHtml(sentenceCase(d.instrument_name))}, ${HIST_MODE[d.mode] || d.mode}, seed ${d.seed}</span><time>${d._at.toLocaleTimeString("vi-VN")}</time>`;
+      b.innerHTML = `<span>${escapeHtml(sentenceCase(d.instrument_name))} · ${HIST_MODE[d.mode] || d.mode} · mã ${d.seed}</span><time>${d._at.toLocaleTimeString("vi-VN")}</time>`;
       b.addEventListener("click", () => showTake(d));
       li.appendChild(b); ol.appendChild(li);
     });
