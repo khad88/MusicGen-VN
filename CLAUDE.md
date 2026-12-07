@@ -40,9 +40,10 @@ button pinned at the panel bottom), results on the right (empty state = quick st
 keep its text short and plain — no metrics, win rates, CFG/seed jargon or method explanations on the page (the user
 asked for this); `EVAL_SUMMARY` only appears inside the collapsed "Thông tin mô hình" footer. The attribute chips call
 `POST /api/caption`, which builds captions in the run6/run7 training vocabulary (timbre/vibrato short form, or the
-dataset attribute form from `preprocess/captions.py`). `ATTR_CONTROL` in `app.py` (copied from `eval_attr_run7`;
-update it if re-measured) decides the grouping: attributes the model follows significantly for the selected
-instrument are shown first, the rest are folded under "Thêm tùy chọn". Mode "Ấm và sáng" is client-side: two `lora`
+dataset attribute form from `preprocess/captions.py`). The "Mô tả" step shows only "Độ sáng"
+(the one attribute run7 follows on all three instruments; user's choice); every other attribute sits under
+"Thêm tùy chọn", collapsed by default. `ATTR_CONTROL` in `app.py` (copied from `eval_attr_run7`; update it if
+re-measured) is still served by `/api/presets` but no longer shown or used for grouping. Mode "Ấm và sáng" is client-side: two `lora`
 calls with the same seed whose captions differ only by "warm, mellow" / "bright, clear". Under the lanes, a
 "Thông số đo" table (collapsed by default, open state remembered) compares the clips: centroid, median pitch, pitch
 spread, onsets/s (`preprocess.pitch_features.onset_rate`, same as the dataset's pace label, so it overcounts on

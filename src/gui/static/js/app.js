@@ -129,9 +129,10 @@
   }
 
   // ------------------------------------------------------------------ attributes
-  // Thuộc tính mô hình làm theo được với nhạc cụ đang chọn (đo trên Kaggle, ATTR_CONTROL trong app.py) hiện trước;
-  // phần còn lại gói trong "Thêm tùy chọn". Giao diện cho người dùng nên không hiện số liệu đo ở đây.
-  const followed = (key) => { const m = state.attrControl[key]?.[state.inst]; return !!(m && m.sig && m.win > 0.5); };
+  // Mục Mô tả chỉ hiện Độ sáng (thuộc tính duy nhất run7 làm theo ở cả 3 nhạc cụ); các thuộc tính khác luôn nằm
+  // trong "Thêm tùy chọn", mặc định thu gọn. Giao diện cho người dùng nên không hiện số liệu đo ở đây.
+  const MAIN_ATTRS = ["brightness"];
+  const followed = (key) => MAIN_ATTRS.includes(key);
   function attrRow(a) {
     const cur = state.attrs[a.key] ?? "";
     const locked = state.mode === "pair" && a.key === "brightness";
