@@ -4,7 +4,6 @@
 
   const $ = (s, el = document) => el.querySelector(s);
   const $$ = (s, el = document) => [...el.querySelectorAll(s)];
-  const SVG_NS = "http://www.w3.org/2000/svg";
   const store = {
     get(k, d) { try { const v = localStorage.getItem("mgvn:" + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
     set(k, v) { try { localStorage.setItem("mgvn:" + k, JSON.stringify(v)); } catch { /* storage unavailable */ } },
@@ -12,20 +11,36 @@
   // No thousands grouping: in vi-VN "1.016 Hz" would read as a decimal.
   const num = (x, d = 1) => Number(x).toLocaleString("vi-VN", { minimumFractionDigits: d, maximumFractionDigits: d, useGrouping: false });
   const sentenceCase = (s) => s.replace(/(?<=\s)\S/g, (c) => c.toLowerCase());
+  const escapeHtml = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
   // ------------------------------------------------------------------ pitch helpers (chỉ để hiển thị cao độ đo được)
   const WESTERN = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"];
   const hzToMidi = (hz) => 69 + 12 * Math.log2(hz / 440);
-  const pc = (m) => ((m % 12) + 12) % 12;
-  const octave = (m) => Math.floor(m / 12) - 1;
-  const western = (m) => WESTERN[pc(m)] + octave(m);
-  const nearestWestern = (hz) => western(Math.round(hzToMidi(hz)));
+  const nearestWestern = (hz) => { const m = Math.round(hzToMidi(hz)); return WESTERN[((m % 12) + 12) % 12] + (Math.floor(m / 12) - 1); };
+
+  // ------------------------------------------------------------------ attributes the caption can carry
+  // key = trường của POST /api/caption; thứ tự hiển thị trong từng nhóm giữ theo danh sách này.
+  const ATTRS = [
+    { key: "brightness", label: "Âm sắc", opts: [["mellow", "Ấm, dịu"], ["bright", "Sáng, trong"]] },
+    { key: "pace", label: "Tốc độ", opts: [["slow", "Chậm"], ["moderate", "Vừa"], ["fast", "Nhanh"]] },
+    { key: "pitch_register", label: "Âm vực", opts: [["low", "Trầm"], ["middle", "Trung"], ["high", "Cao"]] },
+    { key: "vibrato", label: "Rung", opts: [["1", "Có rung"]] },
+    { key: "dynamics", label: "Độ mạnh", opts: [["soft", "Nhẹ"], ["strong", "Mạnh"]] },
+    { key: "contour", label: "Hướng giai điệu", opts: [["rising", "Đi lên"], ["falling", "Đi xuống"], ["winding", "Uốn lượn"], ["steady", "Đều"]] },
+    { key: "phrase", label: "Kiểu câu nhạc", opts: [["melodic", "Giai điệu"], ["few_notes", "Vài nốt"], ["single_note", "Một nốt ngân"]] },
+  ];
+
+  const DESCRIPTIONS = {
+    dan_bau: "Một dây, uốn cần để luyến và rung",
+    dan_tranh: "Nhiều dây, gảy rõ nét, nhấn dây luyến láy",
+    sao_truc: "Sáo tre, tiếng hơi trong, luyến và rung hơi",
+  };
 
   // ------------------------------------------------------------------ state
   const state = {
     instruments: [], byId: {}, presets: [], attrControl: {},
     inst: store.get("instrument", "dan_bau"),
-    mode: "lora",
+    mode: "lora", attrs: {},
     status: null, history: [], current: null, active: null, promptEdited: false, busy: false,
   };
 
@@ -62,10 +77,12 @@
     const text = {
       idle: "Đang chuẩn bị nạp mô hình…",
       loading: s.message,
-      ready: `Mô hình sẵn sàng trên ${deviceName(s.device)}`,
-      error: "Không nạp được mô hình. Xem chi tiết ở phần Thông tin mô hình.",
+      ready: `Sẵn sàng trên ${deviceName(s.device)}`,
+      error: "Không nạp được mô hình. Xem Thông tin mô hình ở cuối trang.",
     }[s.state];
     setStatus(s.state, text);
+    const pill = $("#modelPill");
+    pill.hidden = !s.run; pill.textContent = s.run ? `LoRA ${s.run}` : "";
     const rows = [
       ["Mô hình nền", s.base_model],
       ["Checkpoint", s.checkpoint + (s.checkpoint_mb ? `, ${num(s.checkpoint_mb, 1)} MB` : "")],
@@ -74,103 +91,148 @@
       ["Tham số đã huấn luyện", s.trainable_params ? s.trainable_params.toLocaleString("vi-VN") : "—"],
       ["Thiết bị", s.state === "ready" ? `${deviceName(s.device)}, ${s.dtype}` : "—"],
       ["Thời gian nạp", s.load_seconds ? `${num(s.load_seconds, 1)} s` : "—"],
-      ...(s.eval || []),
       ...(s.state === "error" ? [["Lỗi", s.message]] : []),
     ];
-    $("#modelInfo").innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd>${escapeHtml(String(v ?? "—"))}</dd>`).join("");
+    $("#modelInfo").innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd>${escapeHtml(v ?? "—")}</dd>`).join("");
     $("#reloadBtn").hidden = s.state !== "error";
+    $("#evalCard").hidden = !s.eval;
+    if (s.eval) $("#evalList").innerHTML = s.eval.map(([k, v]) => `<dt>${escapeHtml(k)}</dt><dd>${escapeHtml(v)}</dd>`).join("");
     updateGoNote();
   }
   $("#reloadBtn").addEventListener("click", async () => { await fetch("/api/load", { method: "POST" }); poll(); });
-  const escapeHtml = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
-  // ------------------------------------------------------------------ instruments + suggestions
+  // ------------------------------------------------------------------ instruments
   async function loadCatalogue() {
     const d = await (await fetch("/api/presets")).json();
     state.instruments = d.instruments; state.presets = d.presets; state.attrControl = d.attr_control || {};
     state.byId = Object.fromEntries(d.instruments.map((i) => [i.id, i]));
     if (!state.byId[state.inst]) state.inst = d.instruments[0].id;
-    const tabs = $("#instTabs");
-    tabs.innerHTML = "";
+    const box = $("#instTabs");
+    box.innerHTML = "";
     d.instruments.forEach((inst) => {
       const b = document.createElement("button");
-      b.type = "button"; b.className = "inst-tab"; b.setAttribute("role", "tab"); b.dataset.id = inst.id; b.textContent = sentenceCase(inst.name);
+      b.type = "button"; b.className = "inst-card"; b.setAttribute("role", "radio"); b.dataset.id = inst.id;
+      b.innerHTML = `<b>${escapeHtml(sentenceCase(inst.name))}</b><span>${escapeHtml(DESCRIPTIONS[inst.id] || inst.family)}</span>`;
       b.addEventListener("click", () => selectInstrument(inst.id));
-      tabs.appendChild(b);
+      box.appendChild(b);
     });
-    tabs.addEventListener("keydown", (e) => {
-      if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
-      const ids = state.instruments.map((i) => i.id);
-      const next = ids[(ids.indexOf(state.inst) + (e.key === "ArrowRight" ? 1 : ids.length - 1)) % ids.length];
-      selectInstrument(next); $(`.inst-tab[data-id="${next}"]`).focus();
+    box.addEventListener("keydown", (e) => {
+      if (!["ArrowRight", "ArrowLeft", "ArrowDown", "ArrowUp"].includes(e.key)) return;
+      e.preventDefault();
+      const ids = state.instruments.map((i) => i.id), fwd = e.key === "ArrowRight" || e.key === "ArrowDown";
+      const next = ids[(ids.indexOf(state.inst) + (fwd ? 1 : ids.length - 1)) % ids.length];
+      selectInstrument(next); $(`.inst-card[data-id="${next}"]`).focus();
     });
     selectInstrument(state.inst);
   }
-
-  const DESCRIPTIONS = {
-    dan_bau: "Đàn một dây. Người chơi uốn cần đàn để luyến và rung, nên cao độ trượt liên tục giữa các nốt.",
-    dan_tranh: "Đàn tranh nhiều dây, lên dây theo ngũ cung. Tiếng gảy rõ nét, tay trái nhấn dây để luyến láy.",
-    sao_truc: "Sáo ngang bằng tre. Tiếng hơi trong, nhiều luyến hơi và rung hơi ở cuối nốt.",
-  };
 
   function selectInstrument(id) {
     const prevCaption = state.byId[state.inst]?.caption;
     state.inst = id; store.set("instrument", id);
     const inst = state.byId[id];
-    $$(".inst-tab").forEach((b) => { const on = b.dataset.id === id; b.setAttribute("aria-selected", String(on)); b.tabIndex = on ? 0 : -1; });
-    $("#instDesc").textContent = DESCRIPTIONS[id] || inst.family;
+    $$(".inst-card").forEach((b) => { const on = b.dataset.id === id; b.setAttribute("aria-checked", String(on)); b.tabIndex = on ? 0 : -1; });
     const p = $("#prompt");
-    if ($$("#capAttrs select").some((s) => s.value)) composeCaption();      // giữ thuộc tính, đổi tên nhạc cụ
+    if (anyAttr()) composeCaption();      // giữ thuộc tính, đổi tên nhạc cụ
     else if (!state.promptEdited || !p.value.trim() || p.value === prevCaption) { p.value = inst.caption; state.promptEdited = false; }
-    renderSuggestions(); renderAttrTags(); updateTweakSummary();
+    renderAttrs(); renderSuggestions(); updateTweakSummary();
   }
 
-  // Nhãn cạnh từng thuộc tính: mô hình có bám theo thuộc tính đó với nhạc cụ đang chọn không (đo trên Kaggle).
-  function renderAttrTags() {
-    const ctl = state.attrControl, name = state.byId[state.inst].name.toLowerCase(), followed = [];
-    $$(".attr-tag").forEach((t) => {
-      const m = ctl[t.dataset.for]?.[state.inst];
-      if (!m) { t.textContent = ""; t.className = "attr-tag"; return; }
-      const strong = m.sig && m.win >= 0.7, weak = m.sig && !strong;
-      t.textContent = strong ? `bám ${Math.round(m.win * 100)}%` : weak ? `bám yếu ${Math.round(m.win * 100)}%` : "chưa bám";
-      t.className = "attr-tag " + (strong ? "ok" : weak ? "weak" : "no");
-      t.title = `Win rate ${num(m.win, 2)} (0,5 = không khác gì khi không nói)${m.sig ? ", có ý nghĩa thống kê" : ", không có ý nghĩa thống kê"}`;
-      if (m.sig) followed.push(t.closest("label").querySelector("span").firstChild.textContent.trim().toLowerCase());
-    });
-    $("#capHint").textContent = (followed.length
-      ? `Với ${name}, đo được mô hình bám theo: ${followed.join(", ")}. `
-      : `Với ${name}, chưa đo được thuộc tính nào mô hình bám theo rõ ràng; câu mô tả chủ yếu quyết định nhạc cụ và âm sắc chung. `)
-      + "Phần trăm = khả năng clip sinh với giá trị cao (sáng, nhanh, mạnh…) thật sự đo được cao hơn clip sinh với giá trị thấp; 50% là như ngẫu nhiên. "
-      + "Các mức (trầm/cao, chậm/nhanh…) là tương đối trong từng nhạc cụ.";
+  // ------------------------------------------------------------------ attributes
+  // Mỗi thuộc tính: nhãn mức bám đo được với nhạc cụ đang chọn. Thuộc tính mô hình bám (có ý nghĩa thống kê) đặt lên trên,
+  // phần còn lại gói trong "Thuộc tính khác" để không gợi ý những thứ mô hình chưa làm được.
+  const ctlOf = (key) => state.attrControl[key]?.[state.inst];
+  const followed = (key) => { const m = ctlOf(key); return !!(m && m.sig && m.win > 0.5); };
+  function tagFor(key) {
+    const m = ctlOf(key);
+    if (!m) return "";
+    const strong = m.sig && m.win >= 0.7, weak = m.sig && m.win > 0.5 && !strong;
+    const cls = strong ? "ok" : weak ? "weak" : "no";
+    const txt = strong ? `bám ${Math.round(m.win * 100)}%` : weak ? `bám yếu ${Math.round(m.win * 100)}%` : "chưa bám";
+    const title = `Win rate ${num(m.win, 2)} (0,5 = như không nói)${m.sig ? ", có ý nghĩa thống kê" : ", không có ý nghĩa thống kê"}`;
+    return `<em class="attr-tag ${cls}" title="${escapeHtml(title)}">${txt}${m.note ? "*" : ""}</em>`;
   }
+  function attrRow(a) {
+    const cur = state.attrs[a.key] ?? "", m = ctlOf(a.key);
+    const locked = state.mode === "pair" && a.key === "brightness";
+    const chips = [["", "Bất kỳ"], ...a.opts].map(([v, l]) =>
+      `<button type="button" role="radio" data-v="${v}" aria-checked="${String(cur === v && !locked)}"${locked ? " disabled" : ""}>${l}</button>`).join("");
+    return `<div class="attr" data-key="${a.key}">
+      <div class="attr-head"><span>${a.label}</span>${tagFor(a.key)}</div>
+      <div class="chips" role="radiogroup" aria-label="${a.label}">${chips}</div>
+      ${locked ? `<p class="attr-note">Chế độ cặp tự sinh cả hai mức ấm và sáng.</p>` : m?.note ? `<p class="attr-note">* ${escapeHtml(m.note)}</p>` : ""}
+    </div>`;
+  }
+  function renderAttrs() {
+    const main = ATTRS.filter((a) => followed(a.key)), more = ATTRS.filter((a) => !followed(a.key));
+    $("#attrMain").innerHTML = main.map(attrRow).join("");
+    $("#attrMore").innerHTML = more.map(attrRow).join("");
+    $("#attrMain").hidden = !main.length;
+    if (more.some((a) => state.attrs[a.key])) $("#attrMoreBox").open = true;
+    $$(".attr .chips button").forEach((b) => b.addEventListener("click", () => {
+      const key = b.closest(".attr").dataset.key;
+      if (b.dataset.v) state.attrs[key] = b.dataset.v; else delete state.attrs[key];
+      renderAttrs(); composeCaption();
+    }));
+    const name = state.byId[state.inst].name.toLowerCase();
+    $("#capHint").textContent = main.length
+      ? `Với ${name}, phép đo cho thấy mô hình làm theo: ${main.map((a) => a.label.toLowerCase()).join(", ")}. Phần trăm = khả năng clip sinh ra thật sự khác theo đúng hướng câu yêu cầu (50% là như ngẫu nhiên).`
+      : `Với ${name}, chưa đo được thuộc tính nào mô hình làm theo rõ ràng; câu chủ yếu quyết định nhạc cụ.`;
+  }
+  const anyAttr = () => Object.keys(state.attrs).length > 0;
+  function captionBody(attrs) {
+    const a = { instrument: state.inst };
+    Object.entries(attrs).forEach(([k, v]) => { a[k] = k === "vibrato" ? true : v; });
+    return a;
+  }
+  async function fetchCaption(attrs) {
+    const r = await fetch("/api/caption", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(captionBody(attrs)) });
+    const d = await r.json();
+    if (!r.ok) throw new Error(detailText(d) || `server trả về mã ${r.status}`);
+    return d.caption;
+  }
+  async function composeCaption() {
+    if (!anyAttr()) { $("#prompt").value = state.byId[state.inst].caption; state.promptEdited = false; updateTweakSummary(); return; }
+    try { $("#prompt").value = await fetchCaption(state.attrs); state.promptEdited = true; updateTweakSummary(); }
+    catch (e) { showError(`Không ghép được câu mô tả: ${e.message}`); }
+  }
+  $("#prompt").addEventListener("input", () => { state.promptEdited = true; updateTweakSummary(); });
+  $("#resetPrompt").addEventListener("click", () => {
+    state.attrs = {}; renderAttrs();
+    $("#prompt").value = state.byId[state.inst].caption; state.promptEdited = false; updateTweakSummary();
+  });
 
-  const presetText = (p) => p.label;
+  // ------------------------------------------------------------------ quick starts (bấm là sinh luôn)
+  const QUICK_HINT = {
+    compare: "Ba làn: mô hình gốc, MusicGen-VN, một clip thật của người chơi chưa gặp",
+    pair: "Hai clip cùng seed, câu chỉ khác \"mellow\" và \"bright\"",
+  };
   function renderSuggestions() {
-    let el = $("#suggest");
-    if (!el) { el = document.createElement("p"); el.id = "suggest"; el.className = "suggest hint"; $("#instDesc").after(el); }
-    const list = state.presets.filter((p) => p.instrument === state.inst);
-    el.innerHTML = list.length ? "Thử nhanh: " : "";
-    list.forEach((p, i) => {
-      const b = document.createElement("button"); b.type = "button"; b.className = "link"; b.textContent = presetText(p);
-      b.addEventListener("click", () => applyPreset(p));
+    const el = $("#suggest"); el.innerHTML = "";
+    state.presets.filter((p) => p.instrument === state.inst).forEach((p) => {
+      const b = document.createElement("button"); b.type = "button"; b.className = "quick-btn";
+      b.innerHTML = `<b>${escapeHtml(p.label)}</b><span>${escapeHtml(QUICK_HINT[p.mode] || sentenceCase(state.byId[p.instrument].name))}</span>`;
+      b.addEventListener("click", () => { applyPreset(p); generate(); });
       el.appendChild(b);
-      if (i < list.length - 1) el.appendChild(document.createTextNode(" hoặc "));
     });
   }
-  function applyPreset(p) {
+  async function applyPreset(p) {
     setMode(p.mode);
-    const attrs = p.attrs || {};
-    $$("#capAttrs select").forEach((s) => { s.value = attrs[s.dataset.attr] ?? ""; });
-    composeCaption();
+    state.attrs = { ...(p.attrs || {}) }; renderAttrs();
+    await composeCaption();
     setRange("#cfg", p.cfg_scale); setRange("#temp", p.temperature);
     $("#seed").value = p.seed ?? "";
     updateTweakSummary();
   }
 
-  // ------------------------------------------------------------------ mode + pitch type
+  // ------------------------------------------------------------------ mode
   function setMode(mode) {
     state.mode = mode;
     $$("#modeSeg button").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.mode === mode)));
+    if (mode === "pair" && state.attrs.brightness) { delete state.attrs.brightness; composeCaption(); }
+    if (state.byId[state.inst]) renderAttrs();
+    $("#promptHint").textContent = mode === "pair"
+      ? "Chế độ cặp ghép câu hai lần từ các thuộc tính đã chọn, một lần thêm \"warm, mellow\", một lần thêm \"bright, clear\"; câu sửa tay không được dùng."
+      : "Câu được ghép theo đúng cách đặt câu lúc huấn luyện; có thể sửa tay. T5 không đọc được dấu tiếng Việt nên câu viết tiếng Anh, tên nhạc cụ không dấu.";
     updateGoNote();
   }
   $$("#modeSeg button").forEach((b) => b.addEventListener("click", () => setMode(b.dataset.mode)));
@@ -186,49 +248,38 @@
   });
   $("#seed").addEventListener("input", updateTweakSummary);
   $("#seedRandom").addEventListener("click", () => { $("#seed").value = Math.floor(Math.random() * 1e6); updateTweakSummary(); });
-  $("#prompt").addEventListener("input", () => { state.promptEdited = true; updateTweakSummary(); });
-  $("#resetPrompt").addEventListener("click", () => {
-    $$("#capAttrs select").forEach((s) => { s.value = ""; });
-    $("#prompt").value = state.byId[state.inst].caption; state.promptEdited = false; updateTweakSummary();
-  });
-
-  // Ghép câu mô tả từ thuộc tính (server dùng đúng cách đặt câu lúc huấn luyện).
-  function captionAttrs() {
-    const a = { instrument: state.inst };
-    $$("#capAttrs select").forEach((s) => {
-      if (!s.value) return;
-      a[s.dataset.attr] = s.dataset.attr === "vibrato" ? true : s.value;
-    });
-    return a;
-  }
-  const anyAttr = () => $$("#capAttrs select").some((s) => s.value);
-  async function composeCaption() {
-    if (!anyAttr()) { $("#prompt").value = state.byId[state.inst].caption; state.promptEdited = false; updateTweakSummary(); return; }
-    try {
-      const r = await fetch("/api/caption", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(captionAttrs()) });
-      const d = await r.json();
-      if (!r.ok) throw new Error(detailText(d) || `server trả về mã ${r.status}`);
-      $("#prompt").value = d.caption; state.promptEdited = true; updateTweakSummary();
-    } catch (e) { showError(`Không ghép được câu mô tả: ${e.message}`); }
-  }
-  $$("#capAttrs select").forEach((s) => s.addEventListener("change", composeCaption));
   function updateTweakSummary() {
     const s = $("#seed").value.trim();
-    const custom = state.promptEdited && $("#prompt").value !== state.byId[state.inst]?.caption;
-    $("#tweakSummary").textContent = `(${custom ? "câu mô tả đã sửa, " : ""}${num($("#dur").value, 1)} giây, CFG ${num($("#cfg").value, 1)}, ${s ? "seed " + s : "seed ngẫu nhiên"})`;
+    $("#tweakSummary").textContent = `${num($("#dur").value, 1)} s · CFG ${num($("#cfg").value, 1)} · ${s ? "seed " + s : "seed ngẫu nhiên"}`;
   }
 
   // ------------------------------------------------------------------ timing estimate
   const rtfGuess = () => store.get("rtf", null) || ((state.status?.device || "").startsWith("cuda") ? 3 : 7.5);
-  const passes = () => (state.mode === "compare" ? 2 : 1);
+  const passes = () => (state.mode === "compare" || state.mode === "pair" ? 2 : 1);
   const estimate = () => passes() * (Number($("#dur").value) * rtfGuess() + 1.5);
   function updateGoNote() {
     const s = state.status?.state;
-    $("#goNote").textContent = s === "ready" ? `Mất khoảng ${Math.round(estimate())} giây trên ${deviceName(state.status.device)}`
+    $("#goNote").textContent = s === "ready" ? `Khoảng ${Math.round(estimate())} giây trên ${deviceName(state.status.device)}`
       : s === "error" ? "Mô hình chưa nạp được" : "Đang chờ mô hình nạp xong";
   }
 
   // ------------------------------------------------------------------ generate
+  async function callGenerate(body) {
+    const r = await fetch("/api/generate", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(detailText(d) || `server trả về mã ${r.status}`);
+    return d;
+  }
+  // Cặp ấm / sáng: hai lần sinh bằng LoRA, cùng seed, câu chỉ khác phần âm sắc.
+  async function generatePair(base) {
+    const others = { ...state.attrs }; delete others.brightness;
+    const [capM, capB] = await Promise.all([fetchCaption({ ...others, brightness: "mellow" }), fetchCaption({ ...others, brightness: "bright" })]);
+    const m = await callGenerate({ ...base, mode: "lora", prompt: capM });
+    const b = await callGenerate({ ...base, mode: "lora", prompt: capB, seed: m.seed });
+    const tag = (v, key, prompt) => ({ ...v, key, prompt });
+    return { ...m, mode: "pair", prompt: `${capM} | ${capB}`,
+      variants: [tag(m.variants[0], "mellow", capM), tag(b.variants[0], "bright", capB)] };
+  }
   async function generate() {
     if (state.busy) return;
     const s = state.status?.state;
@@ -241,15 +292,12 @@
     };
     showError(null); setBusy(true);
     try {
-      const r = await fetch("/api/generate", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-      const d = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(detailText(d) || `server trả về mã ${r.status}`);
+      const d = state.mode === "pair" ? await generatePair(body) : await callGenerate(body);
       const gen = d.variants.filter((v) => v.rtf);
       if (gen.length) store.set("rtf", +(0.5 * rtfGuess() + 0.5 * gen.reduce((a, v) => a + v.rtf, 0) / gen.length).toFixed(2));
       d._at = new Date();
       state.history.unshift(d); state.history = state.history.slice(0, 12);
       setBusy(false); showTake(d);
-      $("#results").scrollIntoView?.({ behavior: "smooth", block: "start" });
     } catch (e) {
       setBusy(false);
       showError(`Không sinh được âm thanh: ${e.message}`);
@@ -259,6 +307,7 @@
   function showError(msg) { const e = $("#error"); e.hidden = !msg; e.textContent = msg || ""; }
   $("#goBtn").addEventListener("click", generate);
 
+  const MODE_TEXT = { lora: "MusicGen-VN", base: "mô hình gốc", compare: "so sánh mô hình gốc, MusicGen-VN và clip thật", pair: "cặp tiếng ấm / tiếng sáng cùng seed" };
   let busyTimer;
   function setBusy(on) {
     state.busy = on;
@@ -269,8 +318,8 @@
     $("#pending").hidden = !on;
     if (on) {
       pauseAll();
-      $("#score").hidden = true; $("#takeNote").hidden = true;
-      $("#takeLine").innerHTML = `Đang sinh <b>${state.byId[state.inst].name.toLowerCase()}</b>${state.mode === "compare" ? " bằng LoRA rồi bằng mô hình gốc" : ""}.`;
+      $("#score").hidden = true; $("#takeNote").hidden = true; $("#empty").hidden = true;
+      $("#takeLine").innerHTML = `Đang sinh <b>${escapeHtml(state.byId[state.inst].name.toLowerCase())}</b>, ${MODE_TEXT[state.mode]}.`;
       const frames = Math.round(Number($("#dur").value) * 50);
       $("#pendingHint").textContent = `Mô hình sinh tuần tự ${frames} khung âm thanh EnCodec, mỗi khung 4 mã, rồi giải mã thành sóng 32 kHz.`;
       const est = estimate(), t0 = performance.now();
@@ -282,40 +331,48 @@
     } else if (state.current) {
       $("#score").hidden = false; renderTakeLine(state.current);
     } else {
-      $("#takeLine").textContent = "Chưa có âm thanh nào. Chọn nhạc cụ, mô tả nếu muốn, rồi bấm Sinh âm thanh.";
+      $("#empty").hidden = false; $("#takeLine").textContent = "";
     }
   }
 
   // ------------------------------------------------------------------ results
   function renderTakeLine(d) {
     const p = d.params;
-    const mode = d.mode === "compare" ? "so sánh LoRA với mô hình gốc" : d.mode === "base" ? "mô hình gốc" : "LoRA đã tinh chỉnh";
-    $("#takeLine").innerHTML = `<b>${escapeHtml(sentenceCase(d.instrument_name))}</b>, ${mode}. Seed ${d.seed}, CFG ${num(p.cfg_scale, 1)}, nhiệt độ ${num(p.temperature, 2)}, dài ${num(d.duration, 1)} giây.`;
+    $("#takeLine").innerHTML = `<b>${escapeHtml(sentenceCase(d.instrument_name))}</b>, ${MODE_TEXT[d.mode] || d.mode}. Seed ${d.seed}, CFG ${num(p.cfg_scale, 1)}, nhiệt độ ${num(p.temperature, 2)}, ${num(d.duration, 1)} giây.`;
   }
   function showTake(d) {
     pauseAll();
     state.current = d;
     renderTakeLine(d);
-    const note = $("#takeNote"); note.hidden = !d.note; note.textContent = d.note || "";
+    let note = d.note || "";
+    if (d.mode === "pair") {
+      const [m, b] = d.variants.map((v) => v.analysis.centroid_hz);
+      if (m && b) note = `Độ sáng đo được (spectral centroid): tiếng sáng ${b > m ? "cao hơn" : "không cao hơn"} tiếng ấm ${num(Math.abs(b - m), 0)} Hz. Một cặp có thể ngược hướng; phép đo 32 cặp cho tỉ lệ đúng hướng như nhãn ở mục Âm sắc.`;
+    }
+    $("#takeNote").hidden = !note; $("#takeNote").textContent = note;
     const lanes = $("#lanes"); lanes.innerHTML = "";
     d.variants.forEach((v) => lanes.appendChild(buildLane(v, d)));
-    $("#score").hidden = false;
+    $("#score").hidden = false; $("#empty").hidden = true;
     renderHistory();
     requestAnimationFrame(() => { drawRuler(); $$(".lane").forEach(drawLane); });
   }
 
-  const LANE_NAMES = { lora: "LoRA đã tinh chỉnh", base: "Mô hình gốc", real: "Clip thật, tập test (người chơi chưa gặp khi huấn luyện)" };
+  const LANE_NAMES = {
+    lora: "MusicGen-VN", base: "Mô hình gốc", real: "Clip thật, tập test",
+    mellow: "Tiếng ấm (\"warm, mellow\")", bright: "Tiếng sáng (\"bright, clear\")",
+  };
   function buildLane(v, take) {
     const lane = $("#laneTpl").content.firstElementChild.cloneNode(true);
     lane.dataset.key = v.key;
     $(".lane-name", lane).textContent = LANE_NAMES[v.key] || v.label;
     const a = v.analysis, facts = [];
     if (v.elapsed != null) facts.push(`Sinh trong <b>${num(v.elapsed, 1)} s</b>, RTF ${num(v.rtf, 2)}`);
-    else facts.push(`Bản thu thật để đối chiếu${v.label?.includes("nguồn ") ? ", " + escapeHtml(v.label.slice(v.label.indexOf("nguồn ")).replace(/\)$/, "")) : ""}`);
-    facts.push(a.median_f0 ? `Cao độ đo được <b>${num(a.median_f0, 0)} Hz</b> (${nearestWestern(a.median_f0)})` : "Không đo được cao độ rõ ràng");
-    facts.push(`Có cao độ ở ${Math.round(a.voiced_ratio * 100)}% thời gian, đỉnh ${num(a.peak, 2)}`);
+    else facts.push(`Người chơi chưa gặp khi huấn luyện${v.label?.includes("nguồn ") ? ", " + escapeHtml(v.label.slice(v.label.indexOf("nguồn ")).replace(/\)$/, "")) : ""}`);
+    if (a.centroid_hz) facts.push(`Độ sáng (centroid) <b>${num(a.centroid_hz, 0)} Hz</b>`);
+    facts.push(a.median_f0 ? `Cao độ giữa <b>${num(a.median_f0, 0)} Hz</b> (${nearestWestern(a.median_f0)}), có cao độ ${Math.round(a.voiced_ratio * 100)}% thời gian` : "Không đo được cao độ rõ ràng");
     $(".lane-facts", lane).innerHTML = facts.map((f) => `<li>${f}</li>`).join("");
     const dl = $(".lane-dl", lane); dl.href = v.audio_url; dl.setAttribute("download", v.audio_url.split("/").pop());
+    if (v.prompt) dl.title = v.prompt;
 
     const audio = $("audio", lane); audio.src = v.audio_url;
     lane._v = v; lane._take = take; lane._audio = audio; lane._img = specImage(a.mel);
@@ -443,15 +500,16 @@
   let rafResize;
   new ResizeObserver(() => { cancelAnimationFrame(rafResize); rafResize = requestAnimationFrame(() => { drawRuler(); $$(".lane").forEach(drawLane); }); }).observe(document.body);
 
+
   // ------------------------------------------------------------------ history
+  const HIST_MODE = { compare: "so sánh", base: "mô hình gốc", lora: "MusicGen-VN", pair: "cặp ấm/sáng" };
   function renderHistory() {
     $("#history").hidden = state.history.length < 2;
     const ol = $("#historyList"); ol.innerHTML = "";
     state.history.forEach((d) => {
       const li = document.createElement("li"), b = document.createElement("button");
       b.type = "button"; b.setAttribute("aria-current", String(d === state.current));
-      const mode = d.mode === "compare" ? "so sánh" : d.mode === "base" ? "mô hình gốc" : "LoRA";
-      b.innerHTML = `<span>${escapeHtml(sentenceCase(d.instrument_name))}, ${mode}, seed ${d.seed}</span><time>${d._at.toLocaleTimeString("vi-VN")}</time>`;
+      b.innerHTML = `<span>${escapeHtml(sentenceCase(d.instrument_name))}, ${HIST_MODE[d.mode] || d.mode}, seed ${d.seed}</span><time>${d._at.toLocaleTimeString("vi-VN")}</time>`;
       b.addEventListener("click", () => showTake(d));
       li.appendChild(b); ol.appendChild(li);
     });
@@ -462,14 +520,13 @@
     if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); generate(); return; }
     const t = document.activeElement;
     const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(t?.tagName) || t?.isContentEditable;
-    if (e.code === "Space" && !typing && !t?.closest?.("button, [role=listbox], summary")) {
+    if (e.code === "Space" && !typing && !t?.closest?.("button, summary")) {
       const lane = state.active && document.body.contains(state.active) ? state.active : $(".lane");
       if (lane) { e.preventDefault(); lane._audio.paused ? lane._audio.play() : lane._audio.pause(); }
     }
   });
 
   // ------------------------------------------------------------------ boot
-  $(".results").id = "results";
   setMode("lora");
   loadCatalogue().catch((e) => showError("Không tải được danh sách nhạc cụ: " + e.message));
   poll();

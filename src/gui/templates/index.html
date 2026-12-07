@@ -11,86 +11,93 @@
   <script src="/static/js/app.js" defer></script>
 </head>
 <body>
-<div class="page">
+<div class="app">
 
   <header class="topbar">
     <p class="wordmark">MusicGen-VN <span>Studio</span></p>
+    <p class="model-pill" id="modelPill" hidden></p>
     <div class="topbar-right">
       <p class="status" id="status" data-state="idle"><span class="status-dot" aria-hidden="true"></span><span id="statusText">Đang kết nối tới server…</span></p>
-      <button type="button" class="theme-btn" id="themeBtn" aria-label="Đổi giao diện sáng hoặc tối">
+      <button type="button" class="icon-btn" id="themeBtn" aria-label="Đổi giao diện sáng hoặc tối">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/></svg>
       </button>
     </div>
   </header>
 
-  <main>
-    <!-- Instrument: the headline of the page -->
-    <section class="instruments" aria-label="Nhạc cụ">
-      <div class="inst-tabs" id="instTabs" role="tablist"></div>
-      <p class="inst-desc" id="instDesc"></p>
-    </section>
+  <div class="workspace">
+    <!-- Left: everything you set before generating, top to bottom -->
+    <aside class="panel" aria-label="Thiết lập">
+      <section class="step" aria-labelledby="stepInst">
+        <h2 id="stepInst"><span class="n">1</span>Nhạc cụ</h2>
+        <div class="inst-cards" id="instTabs" role="radiogroup" aria-labelledby="stepInst"></div>
+      </section>
 
-    <!-- Describe: caption built from the attributes the dataset measures -->
-    <section class="describe" aria-labelledby="describeTitle">
-      <h2 id="describeTitle">Mô tả</h2>
-      <div class="cap-attrs" id="capAttrs">
-        <div class="cap-grid">
-          <label><span>Âm sắc <em class="attr-tag" data-for="brightness"></em></span><select data-attr="brightness"><option value="">Không nói</option><option value="mellow">Ấm, dịu</option><option value="bright">Sáng, trong</option></select></label>
-          <label><span>Tốc độ <em class="attr-tag" data-for="pace"></em></span><select data-attr="pace"><option value="">Không nói</option><option value="slow">Chậm</option><option value="moderate">Vừa</option><option value="fast">Nhanh</option></select></label>
-          <label><span>Rung <em class="attr-tag" data-for="vibrato"></em></span><select data-attr="vibrato"><option value="">Không nói</option><option value="1">Có rung</option></select></label>
-          <label><span>Âm vực <em class="attr-tag" data-for="pitch_register"></em></span><select data-attr="pitch_register"><option value="">Không nói</option><option value="low">Trầm</option><option value="middle">Trung</option><option value="high">Cao</option></select></label>
-          <label><span>Độ mạnh <em class="attr-tag" data-for="dynamics"></em></span><select data-attr="dynamics"><option value="">Không nói</option><option value="soft">Nhẹ</option><option value="strong">Mạnh</option></select></label>
-          <label><span>Hướng giai điệu <em class="attr-tag" data-for="contour"></em></span><select data-attr="contour"><option value="">Không nói</option><option value="rising">Đi lên</option><option value="falling">Đi xuống</option><option value="winding">Uốn lượn</option><option value="steady">Đều</option></select></label>
-          <label><span>Kiểu câu nhạc <em class="attr-tag" data-for="phrase"></em></span><select data-attr="phrase"><option value="">Không nói</option><option value="melodic">Câu giai điệu</option><option value="few_notes">Vài nốt</option><option value="single_note">Một nốt ngân</option></select></label>
-        </div>
+      <section class="step" aria-labelledby="stepDesc">
+        <h2 id="stepDesc"><span class="n">2</span>Mô tả</h2>
         <p class="hint" id="capHint"></p>
-      </div>
-      <label class="prompt">
-        <span class="field-label">Câu mô tả gửi cho mô hình <button type="button" class="link" id="resetPrompt">Dùng câu mặc định</button></span>
-        <textarea id="prompt" rows="2" maxlength="400" spellcheck="false"></textarea>
-        <span class="hint">Câu được ghép theo đúng cách đặt câu lúc huấn luyện; có thể sửa tay. Bộ mã hóa văn bản T5 không đọc được dấu tiếng Việt, nên viết tiếng Anh và giữ tên nhạc cụ không dấu.</span>
-      </label>
-    </section>
+        <div class="attrs" id="attrMain"></div>
+        <details class="more" id="attrMoreBox">
+          <summary>Thuộc tính khác <span>mô hình chưa bám chắc với nhạc cụ này</span></summary>
+          <div class="attrs" id="attrMore"></div>
+        </details>
+        <label class="prompt">
+          <span class="field-label">Câu gửi cho mô hình <button type="button" class="link" id="resetPrompt">Về câu mặc định</button></span>
+          <textarea id="prompt" rows="3" maxlength="400" spellcheck="false"></textarea>
+          <span class="hint" id="promptHint">Câu được ghép theo đúng cách đặt câu lúc huấn luyện; có thể sửa tay. T5 không đọc được dấu tiếng Việt nên câu viết tiếng Anh, tên nhạc cụ không dấu.</span>
+        </label>
+      </section>
 
-    <!-- Generate -->
-    <section class="compose" aria-label="Sinh âm thanh">
-      <div class="compose-row">
-        <div class="field">
-          <span class="field-label" id="modeLabel">Mô hình</span>
-          <div class="seg" id="modeSeg" role="radiogroup" aria-labelledby="modeLabel">
-            <button type="button" role="radio" data-mode="lora">LoRA đã tinh chỉnh</button>
-            <button type="button" role="radio" data-mode="base">Mô hình gốc</button>
-            <button type="button" role="radio" data-mode="compare">So sánh cả hai</button>
-          </div>
+      <section class="step" aria-labelledby="stepGen">
+        <h2 id="stepGen"><span class="n">3</span>Sinh âm thanh</h2>
+        <div class="modes" id="modeSeg" role="radiogroup" aria-labelledby="stepGen">
+          <button type="button" role="radio" data-mode="lora"><b>MusicGen-VN</b><span>Một clip từ mô hình đã tinh chỉnh</span></button>
+          <button type="button" role="radio" data-mode="compare"><b>So sánh</b><span>Mô hình gốc, MusicGen-VN và một clip thật</span></button>
+          <button type="button" role="radio" data-mode="pair"><b>Cặp ấm / sáng</b><span>Cùng seed, chỉ khác "mellow" và "bright"</span></button>
+          <button type="button" role="radio" data-mode="base"><b>Mô hình gốc</b><span>MusicGen-small chưa tinh chỉnh</span></button>
         </div>
-        <div class="generate">
-          <button type="button" class="go" id="goBtn">Sinh âm thanh</button>
-          <p class="go-note" id="goNote"></p>
-        </div>
-      </div>
 
-      <details class="tweaks" id="tweaks">
-        <summary>Tham số lấy mẫu <span id="tweakSummary"></span></summary>
-        <div class="tweaks-body">
+        <details class="tweaks" id="tweaks">
+          <summary>Tham số lấy mẫu <span id="tweakSummary"></span></summary>
           <div class="knobs">
             <label class="knob"><span>Độ dài</span><input type="range" id="dur" min="1" max="8" step="0.5" value="4" /><output id="durOut"></output></label>
-            <label class="knob"><span>Bám theo câu mô tả (CFG)</span><input type="range" id="cfg" min="1" max="8" step="0.5" value="3.5" /><output id="cfgOut"></output></label>
+            <label class="knob"><span>Bám câu mô tả (CFG)</span><input type="range" id="cfg" min="1" max="8" step="0.5" value="3.5" /><output id="cfgOut"></output></label>
             <label class="knob"><span>Nhiệt độ</span><input type="range" id="temp" min="0.3" max="1.5" step="0.05" value="1" /><output id="tempOut"></output></label>
             <label class="knob"><span>Top-p (1 = tắt)</span><input type="range" id="topp" min="0.5" max="1" step="0.01" value="1" /><output id="toppOut"></output></label>
-            <label class="knob seed"><span>Seed</span><input type="number" id="seed" min="0" placeholder="Ngẫu nhiên" /><button type="button" class="link" id="seedRandom">Chọn ngẫu nhiên</button></label>
+            <label class="knob seed"><span>Seed</span><input type="number" id="seed" min="0" placeholder="Ngẫu nhiên" /><button type="button" class="link" id="seedRandom">Ngẫu nhiên</button></label>
           </div>
-        </div>
-      </details>
-      <p class="error" id="error" role="alert" hidden></p>
-    </section>
+        </details>
+      </section>
 
-    <!-- Results: lanes on a shared time axis -->
-    <section class="results" aria-labelledby="resultsTitle" aria-live="polite">
-      <div class="results-head">
+      <!-- Stays at the bottom of the panel while the settings above scroll -->
+      <div class="panel-foot">
+        <p class="error" id="error" role="alert" hidden></p>
+        <button type="button" class="go" id="goBtn">Sinh âm thanh</button>
+        <p class="go-note" id="goNote"></p>
+      </div>
+    </aside>
+
+    <!-- Right: what came out -->
+    <main class="stage" id="results" aria-labelledby="resultsTitle" aria-live="polite">
+      <div class="stage-head">
         <h2 id="resultsTitle">Kết quả</h2>
-        <p class="take-line" id="takeLine">Chưa có âm thanh nào. Chọn nhạc cụ, mô tả nếu muốn, rồi bấm Sinh âm thanh.</p>
+        <p class="take-line" id="takeLine"></p>
       </div>
       <p class="take-note" id="takeNote" hidden></p>
+
+      <div class="empty" id="empty">
+        <p class="empty-lead">Chọn nhạc cụ, mô tả nếu muốn, rồi bấm <b>Sinh âm thanh</b>. Hoặc thử nhanh:</p>
+        <div class="quick" id="suggest"></div>
+        <div class="evalcard" id="evalCard" hidden>
+          <h3>Mô hình đang chạy đo được gì (tập test, người chơi chưa gặp)</h3>
+          <dl id="evalList"></dl>
+        </div>
+      </div>
+
+      <div class="pending" id="pending" hidden>
+        <p class="pending-time" id="pendingTime"></p>
+        <div class="pending-bar"><span id="pendingBar"></span></div>
+        <p class="hint" id="pendingHint"></p>
+      </div>
 
       <div class="score" id="score" hidden>
         <div class="ruler-row"><div></div><canvas id="ruler" height="22" aria-hidden="true"></canvas></div>
@@ -101,18 +108,12 @@
         </div>
       </div>
 
-      <div class="pending" id="pending" hidden>
-        <p class="pending-time" id="pendingTime"></p>
-        <div class="pending-bar"><span id="pendingBar"></span></div>
-        <p class="hint" id="pendingHint"></p>
-      </div>
-
       <div class="history" id="history" hidden>
         <h3>Các lần sinh trước trong phiên này</h3>
         <ol id="historyList"></ol>
       </div>
-    </section>
-  </main>
+    </main>
+  </div>
 
   <footer class="footer">
     <details>
@@ -137,7 +138,7 @@
         <a class="link lane-dl" download>Tải file WAV</a>
       </div>
     </div>
-    <canvas class="lane-canvas" height="168"></canvas>
+    <canvas class="lane-canvas" height="150"></canvas>
     <audio preload="auto"></audio>
   </article>
 </template>

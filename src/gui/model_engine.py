@@ -31,12 +31,13 @@ FRAME_RATE = 50          # EnCodec 32 kHz -> 50 frames / second
 
 
 def resolve_checkpoint() -> Path:
-    """MUSICGEN_VN_CKPT (file) > checkpoints/run6/… > run4 > run3 > checkpoints/musicgen_vn_lora.pt (run2).
+    """MUSICGEN_VN_CKPT (file) > checkpoints/run7/… > run6 > run4 > run3 > checkpoints/musicgen_vn_lora.pt (run2).
 
-    run6: LoRA chỉ học âm sắc (không bộ điều kiện F0); mô hình tự chọn cao độ."""
+    run7: như run6 (LoRA chỉ học âm sắc, không bộ điều kiện F0; mô hình tự chọn cao độ) + tăng cường EQ để câu
+    "bright/mellow" điều khiển được độ sáng ở cả 3 nhạc cụ (notebooks/run7_lora_eq_aug.ipynb)."""
     if os.environ.get("MUSICGEN_VN_CKPT"):
         return Path(os.environ["MUSICGEN_VN_CKPT"])
-    for run in ("run6", "run4", "run3"):
+    for run in ("run7", "run6", "run4", "run3"):
         candidate = CHECKPOINT_DIR / run / "musicgen_vn_lora_best.pt"
         if candidate.exists():
             return candidate
@@ -72,10 +73,12 @@ def load_arch_config(ckpt: Path) -> Dict[str, Any]:
     if meta.exists():
         data = json.loads(meta.read_text(encoding="utf-8"))
         cfg = data.get("config", {})
-        # run3/run4: LoRA + F0Conditioner; run5/run6: LoRA chỉ âm sắc (USE_F0=False, không có bộ điều kiện F0).
-        if data.get("run") in ("run3", "run4", "run5", "run6") or "lora_target_modules" in data:
+        # run3/run4: LoRA + F0Conditioner; run5–run7: LoRA chỉ âm sắc (USE_F0=False, không có bộ điều kiện F0).
+        # run7 ghi "run7_attr" trong .json -> chuẩn hóa về "run7".
+        run = str(data.get("run", "run3")).split("_")[0]
+        if run in ("run3", "run4", "run5", "run6", "run7") or "lora_target_modules" in data:
             rank = int(cfg["LORA_R"])
-            return {"arch": "run3", "run": data.get("run", "run3"), "LORA_R": rank,
+            return {"arch": "run3", "run": run, "LORA_R": rank,
                     "LORA_ALPHA": int(data.get("lora_alpha", 2 * rank)),
                     "LORA_TARGETS": data["lora_target_modules"], "USE_F0": bool(cfg.get("USE_F0", True)),
                     "F0_FILM": bool(cfg.get("F0_FILM", True)), "F0_CROSS_ATTN": bool(cfg.get("F0_CROSS_ATTN", False)),

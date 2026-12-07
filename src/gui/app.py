@@ -1,8 +1,8 @@
 """
 app.py — FastAPI backend for MusicGen-VN Web Studio.
 
-All audio comes from the real model (`model_engine.py`: facebook/musicgen-small + LoRA + F0-FiLM
-checkpoint in `checkpoints/musicgen_vn_lora.pt`). There is no synthetic fallback: if the model can't
+All audio comes from the real model (`model_engine.py`: facebook/musicgen-small + the LoRA checkpoint it
+resolves, run7 by default). There is no synthetic fallback: if the model can't
 load, the API reports the error instead of returning fake audio.
 
 Endpoints
@@ -74,49 +74,49 @@ INSTRUMENTS: List[Dict[str, Any]] = [
 ]
 INSTRUMENT_BY_ID = {i["id"]: i for i in INSTRUMENTS}
 
-# Gợi ý nhanh: so sánh với mô hình gốc + clip thật (điểm mạnh của run6 là âm sắc), và các thuộc tính
-# mà phép đo cho thấy mô hình có bám (đàn tranh: âm sắc, tốc độ). Không còn gợi ý cao độ: mô hình không điều khiển được.
-PRESETS: List[Dict[str, Any]] = [
-    {"label": "So với mô hình gốc và clip thật", "instrument": "dan_bau", "mode": "compare", "attrs": {},
-     "cfg_scale": 3.5, "temperature": 1.0, "seed": 7},
-    {"label": "Đàn bầu có rung", "instrument": "dan_bau", "mode": "lora", "attrs": {"vibrato": "1"},
-     "cfg_scale": 3.5, "temperature": 1.0, "seed": 11},
-    {"label": "So với mô hình gốc và clip thật", "instrument": "dan_tranh", "mode": "compare", "attrs": {},
-     "cfg_scale": 3.5, "temperature": 1.0, "seed": 2},
-    {"label": "Tiếng sáng", "instrument": "dan_tranh", "mode": "lora", "attrs": {"brightness": "bright"},
-     "cfg_scale": 3.5, "temperature": 1.0, "seed": 3},
-    {"label": "Tiếng ấm", "instrument": "dan_tranh", "mode": "lora", "attrs": {"brightness": "mellow"},
-     "cfg_scale": 3.5, "temperature": 1.0, "seed": 3},
-    {"label": "Gảy nhanh", "instrument": "dan_tranh", "mode": "lora", "attrs": {"pace": "fast"},
-     "cfg_scale": 3.5, "temperature": 1.0, "seed": 5},
-    {"label": "So với mô hình gốc và clip thật", "instrument": "sao_truc", "mode": "compare", "attrs": {},
-     "cfg_scale": 3.5, "temperature": 1.0, "seed": 1},
-]
+# Gợi ý nhanh theo những gì phép đo cho thấy mô hình làm được: so với mô hình gốc + clip thật (âm sắc nhạc cụ),
+# và độ sáng (run7 bám ở cả 3 nhạc cụ). Không có gợi ý cao độ: mô hình không điều khiển được.
+PRESETS: List[Dict[str, Any]] = []
+for _inst, _seed in (("dan_bau", 7), ("dan_tranh", 2), ("sao_truc", 1)):
+    PRESETS += [
+        {"label": "So với mô hình gốc và clip thật", "instrument": _inst, "mode": "compare", "attrs": {},
+         "cfg_scale": 3.5, "temperature": 1.0, "seed": _seed},
+        {"label": "Cặp tiếng ấm / tiếng sáng", "instrument": _inst, "mode": "pair", "attrs": {},
+         "cfg_scale": 3.5, "temperature": 1.0, "seed": _seed + 10},
+    ]
+PRESETS.append({"label": "Thổi nhanh", "instrument": "sao_truc", "mode": "lora", "attrs": {"pace": "fast"},
+                "cfg_scale": 3.5, "temperature": 1.0, "seed": 5})
 
-# Mức mô hình run6 bám theo từng thuộc tính trong câu mô tả, đo trên Kaggle (eval_attr_control, CFG 3.5,
-# đặc trưng đo trên audio sinh ra): win rate = xác suất clip sinh với giá trị "cao" có số đo cao hơn clip
-# sinh với giá trị "thấp"; 0.5 = không bám. sig = khác 0.5 có ý nghĩa thống kê.
-# Nguồn: outputs/kaggle_eval_attr/outputs/eval_attr/attr_control.json. Đo lại thì cập nhật bảng này.
+# Mức mô hình (run7) bám theo từng thuộc tính trong câu mô tả, đo trên Kaggle (notebooks/eval_attr_run7.ipynb, CFG 3.5,
+# 32 cặp câu trái nghĩa cùng seed mỗi nhạc cụ, đặc trưng đo trên audio sinh ra): win rate = xác suất clip sinh với giá trị
+# "cao" có số đo cao hơn clip sinh với giá trị "thấp"; 0.5 = không bám. sig = kiểm định dấu p < 0.05.
+# Nguồn: outputs/kaggle_eval_attr_run7/outputs/eval_attr_run7/attr_control_run7.json. Đo lại thì cập nhật bảng này.
 ATTR_CONTROL: Dict[str, Dict[str, Dict[str, Any]]] = {
-    "brightness":     {"dan_bau": {"win": 0.56, "sig": False}, "dan_tranh": {"win": 0.88, "sig": True},
-                       "sao_truc": {"win": 0.47, "sig": False}},
-    "pace":           {"dan_bau": {"win": 0.48, "sig": False}, "dan_tranh": {"win": 0.75, "sig": True},
-                       "sao_truc": {"win": 0.52, "sig": False}},
-    "vibrato":        {"dan_bau": {"win": 0.61, "sig": True}, "dan_tranh": {"win": 0.39, "sig": False},
-                       "sao_truc": {"win": 0.59, "sig": False}},
-    "pitch_register": {"dan_bau": {"win": 0.56, "sig": False}, "dan_tranh": {"win": 0.66, "sig": False},
-                       "sao_truc": {"win": 0.47, "sig": False}},
-    "dynamics":       {"dan_bau": {"win": 0.48, "sig": False}, "dan_tranh": {"win": 0.69, "sig": True},
+    "brightness":     {"dan_bau": {"win": 0.84, "sig": True}, "dan_tranh": {"win": 1.00, "sig": True},
+                       "sao_truc": {"win": 0.91, "sig": True,
+                                    "note": "Với sáo trúc, clip \"sáng\" phần lớn được thổi cao hơn khoảng 2 bán cung; "
+                                            "bỏ ảnh hưởng cao độ thì chênh lệch âm sắc không còn rõ."}},
+    "pace":           {"dan_bau": {"win": 0.44, "sig": False}, "dan_tranh": {"win": 0.59, "sig": False},
+                       "sao_truc": {"win": 0.70, "sig": True}},
+    "vibrato":        {"dan_bau": {"win": 0.56, "sig": False}, "dan_tranh": {"win": 0.44, "sig": False},
+                       "sao_truc": {"win": 0.55, "sig": False}},
+    "pitch_register": {"dan_bau": {"win": 0.47, "sig": False}, "dan_tranh": {"win": 0.66, "sig": True},
                        "sao_truc": {"win": 0.53, "sig": False}},
-    "contour":        {i: {"win": 0.5, "sig": False} for i in ("dan_bau", "dan_tranh", "sao_truc")},
-    "phrase":         {i: {"win": 0.5, "sig": False} for i in ("dan_bau", "dan_tranh", "sao_truc")},
+    "dynamics":       {"dan_bau": {"win": 0.41, "sig": False}, "dan_tranh": {"win": 0.47, "sig": False},
+                       "sao_truc": {"win": 0.56, "sig": False}},
+    "contour":        {"dan_bau": {"win": 0.62, "sig": False}, "dan_tranh": {"win": 0.47, "sig": False},
+                       "sao_truc": {"win": 0.59, "sig": False}},
+    "phrase":         {"dan_bau": {"win": 0.31, "sig": False}, "dan_tranh": {"win": 0.45, "sig": False},
+                       "sao_truc": {"win": 0.56, "sig": False}},
 }
 
-# Kết quả run6 trên tập test (người chơi chưa gặp), để hiện trong phần Thông tin mô hình.
+# Kết quả run7 trên tập test (người chơi chưa gặp), hiện ở màn hình đầu và phần Thông tin mô hình.
+# Nguồn: outputs/kaggle_run7_attr/outputs/run7/metrics.json và attr_control_run7.json.
 EVAL_SUMMARY = [
     ["Nhận đúng nhạc cụ (Top-1, CLAP)", "đàn bầu 0,99 · đàn tranh 1,00 · sáo trúc 1,00 (mô hình gốc: 0,03 · 0,61 · 0,89)"],
-    ["FAD-CLAP so với clip thật", "đàn bầu 0,49 · đàn tranh 0,29 · sáo trúc 0,24"],
-    ["Điều khiển cao độ", "không: mô hình bỏ qua đường cao độ (run2–run4); run6 chỉ học âm sắc"],
+    ["FAD-CLAP so với clip thật (thấp = giống hơn)", "đàn bầu 0,50 · đàn tranh 0,37 · sáo trúc 0,26 (mô hình gốc: 0,71 · 0,69 · 0,41)"],
+    ["Bám câu \"bright / mellow\" (win rate)", "đàn bầu 0,84 · đàn tranh 1,00 · sáo trúc 0,91 (run6: 0,56 · 0,88 · 0,47; mô hình gốc: 0,72)"],
+    ["Điều khiển cao độ", "không: mô hình tự chọn cao độ (nhánh F0 ở run2–run4 bị mô hình bỏ qua)"],
 ]
 
 
@@ -133,7 +133,7 @@ class F0Request(BaseModel):
 class GenerateRequest(BaseModel):
     instrument: str = "dan_bau"
     prompt: Optional[str] = Field(None, max_length=400)
-    mode: Literal["lora", "base", "compare"] = "lora"
+    mode: Literal["lora", "base", "compare"] = "lora"   # "cặp sáng/ấm" = 2 lần gọi "lora" cùng seed (phía giao diện)
     duration: float = Field(4.0, ge=1.0, le=8.0)
     cfg_scale: float = Field(3.5, ge=1.0, le=8.0)
     temperature: float = Field(1.0, ge=0.3, le=1.5)
@@ -153,16 +153,15 @@ class CaptionRequest(BaseModel):
     dynamics: Optional[Literal["soft", "strong"]] = None
 
 
-# Câu âm sắc của run6 (hier_caption trong notebook run6): chiếm ~80% câu lúc train.
+# Câu âm sắc của run6/run7 (hier_caption trong notebook): dạng câu gặp nhiều nhất lúc train.
 TIMBRE_WORDS = {"mellow": "a warm, mellow tone", "bright": "a bright, clear tone"}
 
 
 def compose_caption(c: CaptionRequest) -> Dict[str, str]:
-    """Ghép câu mô tả đúng từ vựng lúc huấn luyện run6.
+    """Ghép câu mô tả đúng từ vựng lúc huấn luyện run6/run7.
 
-    Chỉ chọn âm sắc / rung -> dạng "A solo recording of X, a warm, mellow tone, with vibrato." (dạng run6 gặp nhiều nhất).
-    Có chọn kiểu câu nhạc / hướng / âm vực / tốc độ / độ mạnh -> dạng câu thuộc tính của dataset (preprocess/captions.py),
-    dạng này chỉ chiếm ~20% câu lúc train. Âm vực, tốc độ, độ sáng là tương đối trong từng nhạc cụ (tam phân vị).
+    Chỉ chọn âm sắc / rung -> dạng "A solo recording of X, a warm, mellow tone, with vibrato." (dạng gặp nhiều nhất).
+    Có chọn kiểu câu nhạc / hướng / âm vực / tốc độ / độ mạnh -> dạng câu thuộc tính của dataset (preprocess/captions.py). Âm vực, tốc độ, độ sáng là tương đối trong từng nhạc cụ (tam phân vị).
     """
     if c.instrument not in INSTRUMENT_META:
         raise HTTPException(422, f"Nhạc cụ không hợp lệ: {c.instrument}")
@@ -245,6 +244,8 @@ def analyse(audio: np.ndarray, sr: int) -> Dict[str, Any]:
     peaks = [round(float(np.abs(c).max()) if c.size else 0.0, 4) for c in chunks]
 
     rms = float(np.sqrt(np.mean(audio ** 2) + 1e-12))
+    # Độ sáng: spectral centroid trung bình, cùng tham số với lúc gán nhãn dataset (n_fft 2048, hop 512).
+    centroid = float(np.mean(librosa.feature.spectral_centroid(y=audio, sr=sr, n_fft=2048, hop_length=512)))
     return {
         "mel": {"data": base64.b64encode(q.tobytes()).decode("ascii"), "rows": int(q.shape[0]),
                 "cols": int(q.shape[1]), "freqs": [round(float(f), 1) for f in mel_freqs]},
@@ -255,6 +256,7 @@ def analyse(audio: np.ndarray, sr: int) -> Dict[str, Any]:
         "peaks": peaks,
         "peak": round(float(np.abs(audio).max()), 3),
         "rms_db": round(20 * np.log10(rms), 1),
+        "centroid_hz": round(centroid, 1),
         "duration": round(len(audio) / sr, 2),
     }
 
@@ -291,7 +293,7 @@ def run_generation(req: GenerateRequest) -> Dict[str, Any]:
     curve = build_f0_curve(req.f0, req.duration)
     take_id = time.strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:6]
 
-    # Checkpoint mặc định (run6) không có nhánh F0: mô hình tự chọn cao độ, mục tiêu F0 (nếu có) bị bỏ qua.
+    # Checkpoint mặc định (run7, như run6) không có nhánh F0: mô hình tự chọn cao độ, mục tiêu F0 (nếu có) bị bỏ qua.
     # Giao diện không còn gửi mục tiêu cao độ; trường f0 chỉ giữ cho các checkpoint cũ run2–run4 có nhánh F0.
     f0_ignored = curve is not None and not ENGINE.status.has_f0_encoder
     if f0_ignored:
@@ -382,7 +384,7 @@ def _readable_targets(targets) -> List[str]:
 async def status():
     s, a = ENGINE.status, ENGINE.arch
     if a["arch"] == "run3" and not a.get("USE_F0", True):
-        f0_mode = "không có (run6 chỉ học âm sắc; mô hình tự chọn cao độ)"
+        f0_mode = f"không có ({a.get('run')} chỉ học âm sắc; mô hình tự chọn cao độ)"
     elif a["arch"] == "run3":
         f0_mode = "FiLM + token cao độ trong cross-attention" if a.get("F0_CROSS_ATTN") else "FiLM"
     else:
@@ -395,7 +397,8 @@ async def status():
         "base_model": model_engine.MODEL_ID,
         "lora": {"r": a["LORA_R"], "alpha": a["LORA_ALPHA"], "targets": _readable_targets(a["LORA_TARGETS"])},
         "f0_mode": f0_mode, "arch": a["arch"],
-        "eval": EVAL_SUMMARY if a.get("run") == "run6" else None,
+        "run": a.get("run", a["arch"]),
+        "eval": EVAL_SUMMARY if a.get("run") == "run7" else None,
         "sample_rate": ENGINE.sampling_rate,
     }
 
