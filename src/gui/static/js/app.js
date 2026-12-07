@@ -21,7 +21,7 @@
   // ------------------------------------------------------------------ attributes the caption can carry
   // key = trường của POST /api/caption; thứ tự hiển thị trong từng nhóm giữ theo danh sách này.
   const ATTRS = [
-    { key: "brightness", label: "Âm sắc", opts: [["mellow", "Ấm, dịu"], ["bright", "Sáng, trong"]] },
+    { key: "brightness", label: "Độ sáng", opts: [["mellow", "Ấm, dịu"], ["bright", "Sáng, trong"]] },
     { key: "pace", label: "Tốc độ", opts: [["slow", "Chậm"], ["moderate", "Vừa"], ["fast", "Nhanh"]] },
     { key: "pitch_register", label: "Âm vực", opts: [["low", "Trầm"], ["middle", "Trung"], ["high", "Cao"]] },
     { key: "vibrato", label: "Rung", opts: [["1", "Có rung"]] },
@@ -211,7 +211,7 @@
     state.presets.filter((p) => p.instrument === state.inst).forEach((p) => {
       const b = document.createElement("button"); b.type = "button"; b.className = "quick-btn";
       b.innerHTML = `<b>${escapeHtml(p.label)}</b><span>${escapeHtml(QUICK_HINT[p.mode] || sentenceCase(state.byId[p.instrument].name))}</span>`;
-      b.addEventListener("click", () => { applyPreset(p); generate(); });
+      b.addEventListener("click", async () => { await applyPreset(p); generate(); });
       el.appendChild(b);
     });
   }
@@ -298,6 +298,7 @@
       d._at = new Date();
       state.history.unshift(d); state.history = state.history.slice(0, 12);
       setBusy(false); showTake(d);
+      if (matchMedia("(max-width: 920px)").matches) $("#results").scrollIntoView?.({ behavior: "smooth", block: "start" });
     } catch (e) {
       setBusy(false);
       showError(`Không sinh được âm thanh: ${e.message}`);
@@ -347,7 +348,7 @@
     let note = d.note || "";
     if (d.mode === "pair") {
       const [m, b] = d.variants.map((v) => v.analysis.centroid_hz);
-      if (m && b) note = `Độ sáng đo được (spectral centroid): tiếng sáng ${b > m ? "cao hơn" : "không cao hơn"} tiếng ấm ${num(Math.abs(b - m), 0)} Hz. Một cặp có thể ngược hướng; phép đo 32 cặp cho tỉ lệ đúng hướng như nhãn ở mục Âm sắc.`;
+      if (m && b) note = `Độ sáng đo được (spectral centroid): tiếng sáng ${b > m ? "cao hơn" : "không cao hơn"} tiếng ấm ${num(Math.abs(b - m), 0)} Hz. Một cặp có thể ngược hướng; phép đo 32 cặp cho tỉ lệ đúng hướng như nhãn ở mục Độ sáng.`;
     }
     $("#takeNote").hidden = !note; $("#takeNote").textContent = note;
     const lanes = $("#lanes"); lanes.innerHTML = "";
