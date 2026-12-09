@@ -14,8 +14,8 @@ Code layout:
   Streamlit app, splitting, exporting/uploading a Hugging Face AudioFolder dataset), plus the Web Studio (`src/gui/`).
   No training code lives in `src/` (`chore: remove train_lora, inference_lora, and test_lora_training`).
 - `notebooks/` — everything model-related, one notebook per Kaggle run (no `.py` equivalent). The current model is
-  `run7_lora_eq_aug.ipynb` (its attribute-control eval: `eval_attr_run7.ipynb`; comparison with musicgen small/medium/large, Stable Audio Open 1.0 and ACE-Step 1.5 on Colab L4: `compare_models.ipynb`); `run1_*`…`run6_*` and
-  `eval_run4_top1_fad.ipynb` are records of earlier runs, left as they ran. `LoRA_MusicGen_VN.ipynb` is the original run1-era notebook (stale; don't treat it as current).
+  `run7_lora_eq_aug.ipynb` (its attribute-control eval: `eval_attr_run7.ipynb`; comparison with musicgen small/medium/large, Stable Audio Open 1.0 and ACE-Step 1.5 on Colab L4: `compare_models.ipynb`); `run6_lora_timbre_v5.ipynb` (the EQ control) is kept
+  beside them. Notebooks the report does not use (run1–run5, their evals/sweeps, the stale run1-era `LoRA_MusicGen_VN.ipynb`) are in `notebooks/archive/`, left as they ran.
 - `src/pitch_retune/` — post-generation pitch step (signal processing, separate from the model), see below.
 
 `src/gui/` is the "Web Studio" (FastAPI + vanilla JS, not Gradio as the planning docs say). It runs the
@@ -23,7 +23,7 @@ Code layout:
 `USE_F0=False`, LoRA r=16 on q/v/out self-attn + k/v/out cross-attn + fc1/fc2, no pitch conditioner — the current best
 model, see `notebooks/run7_lora_eq_aug.ipynb`; same architecture as run6), then run6, run4, run3. The run7 `.json`
 says `"run": "run7_attr"`; the engine normalises it to `run7`. For run3/run4 it rebuilds from the sibling `.json` written by
-`notebooks/run4_lora_f0_pitchshift.ipynb` / `run3_lora_f0_v3.ipynb` (same architecture) (LoRA target regex + rank, `F0Conditioner` with FiLM + cross-attention pitch
+`notebooks/archive/run4_lora_f0_pitchshift.ipynb` / `run3_lora_f0_v3.ipynb` (same architecture) (LoRA target regex + rank, `F0Conditioner` with FiLM + cross-attention pitch
 tokens, semitone grid, zero grid = "no pitch target"); otherwise it falls back to the run2 layout
 (`checkpoints/musicgen_vn_lora.pt`: `F0TrajectoryEncoder` + LoRA r=16 on q/k/v, FiLM only). `MUSICGEN_VN_CKPT`
 overrides the file. If a notebook's architecture changes, update `model_engine.py` to match or the checkpoint
