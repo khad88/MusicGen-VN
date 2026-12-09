@@ -14,7 +14,7 @@ Code layout:
   Streamlit app, splitting, exporting/uploading a Hugging Face AudioFolder dataset), plus the Web Studio (`src/gui/`).
   No training code lives in `src/` (`chore: remove train_lora, inference_lora, and test_lora_training`).
 - `notebooks/` — everything model-related, one notebook per Kaggle run (no `.py` equivalent). The current model is
-  `run7_lora_eq_aug.ipynb` (its attribute-control eval: `eval_attr_run7.ipynb`); `run1_*`…`run6_*` and
+  `run7_lora_eq_aug.ipynb` (its attribute-control eval: `eval_attr_run7.ipynb`; comparison with musicgen small/medium/large, Stable Audio Open 1.0 and ACE-Step 1.5 on Colab L4: `compare_models.ipynb`); `run1_*`…`run6_*` and
   `eval_run4_top1_fad.ipynb` are records of earlier runs, left as they ran. `LoRA_MusicGen_VN.ipynb` is the original run1-era notebook (stale; don't treat it as current).
 - `src/pitch_retune/` — post-generation pitch step (signal processing, separate from the model), see below.
 
