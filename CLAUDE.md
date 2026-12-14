@@ -14,13 +14,14 @@ Code layout:
   Streamlit app, splitting, exporting/uploading a Hugging Face AudioFolder dataset), plus the Web Studio (`src/gui/`).
   No training code lives in `src/` (`chore: remove train_lora, inference_lora, and test_lora_training`).
 - `notebooks/` — everything model-related, one notebook per Kaggle run (no `.py` equivalent). Files are named by what they
-  do (`train_*`, `eval_*`), not by run number; the thesis and `checkpoints/runN/` still say run1…run7. Mapping: run1 =
-  `train_lora_qkv_f0film`, run2 = `train_lora_qkv_f0film_earlystop`, run3 = `train_lora_f0film_pitchtokens_hzcaption`, run4 =
-  `train_lora_f0_pitchshift_aug`, run5a = `train_lora_f0_dataset_v5`, run5 = `train_lora_timbre_select_top1_fad`, run6 =
-  `train_lora_timbre_dataset_v5`, **run7 (current model) = `train_lora_timbre_eq_brightness`**. Evals: `eval_attribute_control`
-  (run7 attributes), `eval_compare_open_models` (run7 vs other open models), `eval_top1_fad_f0_model` (run4),
-  `eval_top1_fad_any_checkpoint`, `eval_pitch_metric_sampling_sweep` (run4). Earlier runs are records, left as they ran.
-  `archive/train_lora_f0film_draft.ipynb` is the original run1-era draft (stale; don't treat it as current).
+  do (`train_*`, `eval_*`), not by run number; the thesis and `checkpoints/runN/` still say run1…run7. `notebooks/` keeps
+  what the report uses: **run7 (current model) = `train_lora_timbre_eq_brightness`**, run6 (the EQ control) =
+  `train_lora_timbre_dataset_v5`, `eval_attribute_control` (run7 attributes) and `eval_compare_open_models` (run7 vs
+  MusicGen small/medium/large, Stable Audio Open 1.0 and ACE-Step 1.5 on Colab L4). Everything else is in
+  `notebooks/archive/`, left as it ran: run1 = `train_lora_qkv_f0film`, run2 = `train_lora_qkv_f0film_earlystop`, run3 =
+  `train_lora_f0film_pitchtokens_hzcaption`, run4 = `train_lora_f0_pitchshift_aug`, run5a = `train_lora_f0_dataset_v5`,
+  run5 = `train_lora_timbre_select_top1_fad`, the evals `eval_top1_fad_f0_model` (run4), `eval_top1_fad_any_checkpoint`,
+  `eval_pitch_metric_sampling_sweep` (run4), and `train_lora_f0film_draft` (the run1-era draft; stale).
 - `src/pitch_retune/` — post-generation pitch step (signal processing, separate from the model), see below.
 
 `src/gui/` is the "Web Studio" (FastAPI + vanilla JS, not Gradio as the planning docs say). It runs the
@@ -28,7 +29,7 @@ Code layout:
 `USE_F0=False`, LoRA r=16 on q/v/out self-attn + k/v/out cross-attn + fc1/fc2, no pitch conditioner — the current best
 model, see `notebooks/train_lora_timbre_eq_brightness.ipynb`; same architecture as run6), then run6, run4, run3. The run7 `.json`
 says `"run": "run7_attr"`; the engine normalises it to `run7`. For run3/run4 it rebuilds from the sibling `.json` written by
-`notebooks/train_lora_f0_pitchshift_aug.ipynb` / `train_lora_f0film_pitchtokens_hzcaption.ipynb` (same architecture) (LoRA target regex + rank, `F0Conditioner` with FiLM + cross-attention pitch
+`notebooks/archive/train_lora_f0_pitchshift_aug.ipynb` / `train_lora_f0film_pitchtokens_hzcaption.ipynb` (same architecture) (LoRA target regex + rank, `F0Conditioner` with FiLM + cross-attention pitch
 tokens, semitone grid, zero grid = "no pitch target"); otherwise it falls back to the run2 layout
 (`checkpoints/musicgen_vn_lora.pt`: `F0TrajectoryEncoder` + LoRA r=16 on q/k/v, FiLM only). `MUSICGEN_VN_CKPT`
 overrides the file. If a notebook's architecture changes, update `model_engine.py` to match or the checkpoint
