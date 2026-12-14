@@ -4,7 +4,7 @@ model_engine.py — Inference engine for MusicGen-VN Web Studio.
 Supports two checkpoint architectures, detected automatically:
 
 - run3 (preferred, `checkpoints/run3/musicgen_vn_lora_best.pt` + `.json`): rebuilt from the JSON config
-  saved by `notebooks/run3_lora_f0_v3.ipynb` — LoRA on the configured target modules/rank (alpha = 2r),
+  saved by `notebooks/train_lora_f0film_pitchtokens_hzcaption.ipynb` — LoRA on the configured target modules/rank (alpha = 2r),
   `F0Conditioner` (3×Conv1D+GELU+LayerNorm) as PEFT `modules_to_save`, FiLM on every decoder layer plus
   pitch tokens appended to the cross-attention memory. "No pitch target" = all-zero grid (as in training).
 - run2 (legacy, `checkpoints/musicgen_vn_lora.pt`): `F0TrajectoryEncoder` + LoRA r=16 on q/k/v, FiLM only.
@@ -34,7 +34,7 @@ def resolve_checkpoint() -> Path:
     """MUSICGEN_VN_CKPT (file) > checkpoints/run7/… > run6 > run4 > run3 > checkpoints/musicgen_vn_lora.pt (run2).
 
     run7: như run6 (LoRA chỉ học âm sắc, không bộ điều kiện F0; mô hình tự chọn cao độ) + tăng cường EQ để câu
-    "bright/mellow" điều khiển được độ sáng ở cả 3 nhạc cụ (notebooks/run7_lora_eq_aug.ipynb)."""
+    "bright/mellow" điều khiển được độ sáng ở cả 3 nhạc cụ (notebooks/train_lora_timbre_eq_brightness.ipynb)."""
     if os.environ.get("MUSICGEN_VN_CKPT"):
         return Path(os.environ["MUSICGEN_VN_CKPT"])
     for run in ("run7", "run6", "run4", "run3"):

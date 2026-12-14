@@ -13,17 +13,22 @@ Code layout:
 - `src/` — the dataset pipeline (downloading YouTube audio, segmenting, pitch/caption features, review via a
   Streamlit app, splitting, exporting/uploading a Hugging Face AudioFolder dataset), plus the Web Studio (`src/gui/`).
   No training code lives in `src/` (`chore: remove train_lora, inference_lora, and test_lora_training`).
-- `notebooks/` — everything model-related, one notebook per Kaggle run (no `.py` equivalent). The current model is
-  `run7_lora_eq_aug.ipynb` (its attribute-control eval: `eval_attr_run7.ipynb`); `run1_*`…`run6_*` and
-  `eval_run4_top1_fad.ipynb` are records of earlier runs, left as they ran. `LoRA_MusicGen_VN.ipynb` is the original run1-era notebook (stale; don't treat it as current).
+- `notebooks/` — everything model-related, one notebook per Kaggle run (no `.py` equivalent). Files are named by what they
+  do (`train_*`, `eval_*`), not by run number; the thesis and `checkpoints/runN/` still say run1…run7. Mapping: run1 =
+  `train_lora_qkv_f0film`, run2 = `train_lora_qkv_f0film_earlystop`, run3 = `train_lora_f0film_pitchtokens_hzcaption`, run4 =
+  `train_lora_f0_pitchshift_aug`, run5a = `train_lora_f0_dataset_v5`, run5 = `train_lora_timbre_select_top1_fad`, run6 =
+  `train_lora_timbre_dataset_v5`, **run7 (current model) = `train_lora_timbre_eq_brightness`**. Evals: `eval_attribute_control`
+  (run7 attributes), `eval_compare_open_models` (run7 vs other open models), `eval_top1_fad_f0_model` (run4),
+  `eval_top1_fad_any_checkpoint`, `eval_pitch_metric_sampling_sweep` (run4). Earlier runs are records, left as they ran.
+  `archive/train_lora_f0film_draft.ipynb` is the original run1-era draft (stale; don't treat it as current).
 - `src/pitch_retune/` — post-generation pitch step (signal processing, separate from the model), see below.
 
 `src/gui/` is the "Web Studio" (FastAPI + vanilla JS, not Gradio as the planning docs say). It runs the
 **real** checkpoint. `src/gui/model_engine.py` prefers `checkpoints/run7/musicgen_vn_lora_best.pt` (timbre-only LoRA:
 `USE_F0=False`, LoRA r=16 on q/v/out self-attn + k/v/out cross-attn + fc1/fc2, no pitch conditioner — the current best
-model, see `notebooks/run7_lora_eq_aug.ipynb`; same architecture as run6), then run6, run4, run3. The run7 `.json`
+model, see `notebooks/train_lora_timbre_eq_brightness.ipynb`; same architecture as run6), then run6, run4, run3. The run7 `.json`
 says `"run": "run7_attr"`; the engine normalises it to `run7`. For run3/run4 it rebuilds from the sibling `.json` written by
-`notebooks/run4_lora_f0_pitchshift.ipynb` / `run3_lora_f0_v3.ipynb` (same architecture) (LoRA target regex + rank, `F0Conditioner` with FiLM + cross-attention pitch
+`notebooks/train_lora_f0_pitchshift_aug.ipynb` / `train_lora_f0film_pitchtokens_hzcaption.ipynb` (same architecture) (LoRA target regex + rank, `F0Conditioner` with FiLM + cross-attention pitch
 tokens, semitone grid, zero grid = "no pitch target"); otherwise it falls back to the run2 layout
 (`checkpoints/musicgen_vn_lora.pt`: `F0TrajectoryEncoder` + LoRA r=16 on q/k/v, FiLM only). `MUSICGEN_VN_CKPT`
 overrides the file. If a notebook's architecture changes, update `model_engine.py` to match or the checkpoint
@@ -42,7 +47,7 @@ asked for this); `EVAL_SUMMARY` only appears inside the collapsed "Thông tin m�
 `POST /api/caption`, which builds captions in the run6/run7 training vocabulary (timbre/vibrato short form, or the
 dataset attribute form from `preprocess/captions.py`). The "Mô tả" step shows only "Độ sáng"
 (the one attribute run7 follows on all three instruments; user's choice); every other attribute sits under
-"Thêm tùy chọn", collapsed by default. `ATTR_CONTROL` in `app.py` (copied from `eval_attr_run7`; update it if
+"Thêm tùy chọn", collapsed by default. `ATTR_CONTROL` in `app.py` (copied from `eval_attribute_control`; update it if
 re-measured) is still served by `/api/presets` but no longer shown or used for grouping. Mode "Ấm và sáng" is client-side: two `lora`
 calls with the same seed whose captions differ only by "warm, mellow" / "bright, clear". Under the lanes, a
 "Thông số đo" table (collapsed by default, open state remembered) compares the clips: centroid, median pitch, pitch
@@ -176,7 +181,7 @@ require a JS runtime (Deno/Node/Bun) on PATH; FFmpeg comes bundled via `imageio-
   `roadmap.md`), compiled independently to `Khung_do_an.docx` via `thesis/create_thesis_docx.py`. Never
   add thesis content to Docsify's `_sidebar.md`.
 - `src/`, `tests/`, `notebooks/` — the actual code: dataset pipeline, Studio and pitch step (`src/`), training and
-  evaluation (`notebooks/run*_*.ipynb`, run on Kaggle).
+  evaluation (`notebooks/train_*.ipynb`, `eval_*.ipynb`, run on Kaggle).
 
 ### Dataset pipeline (the real code path)
 
@@ -246,7 +251,7 @@ Run tests with `PYTHONUTF8=1` on Windows (several tests read files without an ex
   `[A-Za-z0-9_-]+`, `relative_path` must resolve inside its source directory). Preserve these checks when
   modifying the review/export code paths.
 
-### Training notebooks (`notebooks/run*_*.ipynb`, Kaggle)
+### Training notebooks (`notebooks/train_*.ipynb`, Kaggle)
 
 Run on Kaggle T4 with Internet on; data comes from an attached private Kaggle Dataset (HF fallback pinned to a
 revision; HF rate-limits Kaggle's shared IP). They are pushed with the Kaggle CLI (`kernel-metadata.json` in a scratch

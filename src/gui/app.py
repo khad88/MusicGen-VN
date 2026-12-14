@@ -88,7 +88,7 @@ for _inst, _seed in (("dan_bau", 7), ("dan_tranh", 2), ("sao_truc", 1)):
 PRESETS.append({"label": "Thổi nhanh", "instrument": "sao_truc", "mode": "lora", "attrs": {"pace": "fast"},
                 "cfg_scale": 3.5, "temperature": 1.0, "seed": 5})
 
-# Mức mô hình (run7) bám theo từng thuộc tính trong câu mô tả, đo trên Kaggle (notebooks/eval_attr_run7.ipynb, CFG 3.5,
+# Mức mô hình (run7) bám theo từng thuộc tính trong câu mô tả, đo trên Kaggle (notebooks/eval_attribute_control.ipynb, CFG 3.5,
 # 32 cặp câu trái nghĩa cùng seed mỗi nhạc cụ, đặc trưng đo trên audio sinh ra): win rate = xác suất clip sinh với giá trị
 # "cao" có số đo cao hơn clip sinh với giá trị "thấp"; 0.5 = không bám. sig = kiểm định dấu p < 0.05.
 # Nguồn: outputs/kaggle_eval_attr_run7/outputs/eval_attr_run7/attr_control_run7.json. Đo lại thì cập nhật bảng này.
