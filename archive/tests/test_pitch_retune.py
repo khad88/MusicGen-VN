@@ -6,6 +6,7 @@ import unittest
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+sys.path.insert(1, str(Path(__file__).resolve().parents[2] / "src"))  # preprocess/ của repo
 from pitch_retune import build_target, measure_pitch, note_to_midi, pitch_accuracy, retune
 
 SR = 32000

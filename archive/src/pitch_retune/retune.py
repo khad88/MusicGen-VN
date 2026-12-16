@@ -23,6 +23,7 @@ from parselmouth.praat import call
 from .notes import PitchTarget
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(1, str(Path(__file__).resolve().parents[3] / "src"))  # preprocess/ của repo (bản lưu trữ)
 from preprocess.instruments import f0_search_range  # noqa: E402  (dải cao độ của từng nhạc cụ)
 
 DEFAULT_RANGE = (60.0, 2100.0)

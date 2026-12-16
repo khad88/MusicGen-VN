@@ -22,7 +22,9 @@ Code layout:
   `train_lora_f0film_pitchtokens_hzcaption`, run4 = `train_lora_f0_pitchshift_aug`, run5a = `train_lora_f0_dataset_v5`,
   run5 = `train_lora_timbre_select_top1_fad`, the evals `eval_top1_fad_f0_model` (run4), `eval_top1_fad_any_checkpoint`,
   `eval_pitch_metric_sampling_sweep` (run4), and `train_lora_f0film_draft` (the run1-era draft; stale).
-- `src/pitch_retune/` — post-generation pitch step (signal processing, separate from the model), see below.
+- `archive/` — code no longer used, kept as it was (same layout as the repo): `src/pitch_retune/` + `src/retune_audio.py` +
+  `tests/test_pitch_retune.py` (post-generation pitch step, see below), `src/baseline_zero_shot.py` + `configs/prompts.json`
+  (early zero-shot script, superseded by `eval_compare_open_models`), `src/gui/generate_hook.py` (unused F0-era wrapper).
 
 `src/gui/` is the "Web Studio" (FastAPI + vanilla JS, not Gradio as the planning docs say). It runs the
 **real** checkpoint. `src/gui/model_engine.py` prefers `checkpoints/run7/musicgen_vn_lora_best.pt` (timbre-only LoRA:
@@ -58,7 +60,8 @@ the model can't control pitch and the post-generation retune sounded poor); the 
 run2–run4 checkpoints with an F0 conditioner.
 Don't assume other files mentioned in the planning docs exist; verify first.
 
-`src/pitch_retune/` (+ CLI `src/retune_audio.py`, tests `tests/test_pitch_retune.py`) is a **separate post-generation
+`archive/src/pitch_retune/` (+ CLI `archive/src/retune_audio.py`, tests `archive/tests/test_pitch_retune.py`; archived, not in the
+report) is a **separate post-generation
 pitch step**: the model generates without any pitch conditioning, then PSOLA (Praat via `praat-parselmouth`, default)
 or WORLD (`pyworld`) imposes a note-based target (`hold:C4`, `glide:Hò4>Xê4`, `vibrato:A4`, `melody:C4/1,D4/1`;
 Hò/Xự/Xang/Xê/Cống accepted). Pitch accuracy comes from signal processing, not the model — say so when reporting it.
@@ -158,8 +161,8 @@ Known, verified divergences between the plan and the real code (check before ass
 # Web Studio (http://localhost:7860), runs checkpoints/run7 by default
 .venv/bin/python src/gui/run.py
 
-# Post-generation pitch step on a WAV (method auto: dan bau/dan tranh -> psola, sao truc -> transpose)
-.venv/bin/python src/retune_audio.py --input outputs/studio/x.wav --instrument dan_bau --target "glide:Hò4>Xê4"
+# Post-generation pitch step on a WAV (archived; method auto: dan bau/dan tranh -> psola, sao truc -> transpose)
+.venv/bin/python archive/src/retune_audio.py --input outputs/studio/x.wav --instrument dan_bau --target "glide:Hò4>Xê4"
 
 # Docsify docs preview (serves docs/, auto-increments port from 3004)
 python3 docs/serve.py 3004
@@ -268,6 +271,5 @@ the Studio engine rebuilds from. Commit a notebook only once its Kaggle run has 
 
 Each `tests/test_*.py` corresponds to one `src/*.py` module/workflow (e.g. `test_dataset_splits.py` ↔
 `dataset_splits.py`, `test_hf_export.py` ↔ `export_hf_dataset.py`) and builds its own temp directory tree
-of fake `metadata.json`/`review.csv` fixtures rather than touching `data/`; `test_pitch_retune.py` uses synthetic
-tones. Two errors are environmental on this Windows machine (no `streamlit` in the venv; symlink privilege) — not
+of fake `metadata.json`/`review.csv` fixtures rather than touching `data/`. Two errors are environmental on this Windows machine (no `streamlit` in the venv; symlink privilege) — not
 regressions. There are no automated tests for the notebooks; they are checked by their own metrics on Kaggle.
