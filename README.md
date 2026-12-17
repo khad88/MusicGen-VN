@@ -42,7 +42,7 @@ Các con số trong `docs/` và `thesis/` là mục tiêu của khung đồ án 
 
 Dataset tự xây từ các bản thu độc tấu trên YouTube, đã duyệt bằng tai, lưu trên Hugging Face ở
 `vn-traditional-instruments/vietnamese-traditional-instruments`. Bản dùng cho mô hình chính là revision `781a489`
-(bản v5): 2.255 đoạn 4 giây (WAV mono, 32 kHz) từ 32 bản thu thuộc 9 kênh.
+(bản v5): 2.255 đoạn 4 giây (WAV mono, 32 kHz) từ 32 bản thu thuộc 6 kênh.
 
 - Chia train/val/test 80/10/10 riêng cho từng nhạc cụ, theo bản thu và theo kênh. Với đàn bầu và đàn tranh, val/test
   là người chơi chưa gặp lúc train. Sáo trúc mới có một kênh nên chỉ chia theo bản thu.

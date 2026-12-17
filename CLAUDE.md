@@ -91,7 +91,7 @@ Known, verified divergences between the plan and the real code (check before ass
 - **Dataset source.** The plan says `NTQAI/Vietnamese-Traditional-Music`; the repo builds its own dataset from
   YouTube solo recordings + review, on HF at `vn-traditional-instruments/vietnamese-traditional-instruments`.
   Revisions: `17b716d` (07/11, run1/run2), `66201ba` (25/11, run3), `4e97fc5` (28/11, run4/run5, Kaggle Dataset v4),
-  **`781a489` (29/11, v5, run6/run7: 2,255 clips, 32 sources, 9 channels; Kaggle Dataset `vn-traditional-instruments-v5`)**.
+  **`781a489` (29/11, v5, run6/run7: 2,255 clips, 32 sources, 6 channels; Kaggle Dataset `vn-traditional-instruments-v5`)**.
   Notebooks pin the revision; re-uploads use `--replace` because sources move between splits.
 - **Sample rate: 32 kHz, not 24 kHz.** EnCodec of `musicgen-small` runs at 32 kHz / 50 fps; `export_hf_dataset.py`
   hard-rejects anything but 32000 Hz mono 128000 frames. Fix the docs, not the code.
