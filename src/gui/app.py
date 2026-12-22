@@ -75,8 +75,7 @@ INSTRUMENTS: List[Dict[str, Any]] = [
 ]
 INSTRUMENT_BY_ID = {i["id"]: i for i in INSTRUMENTS}
 
-# Gợi ý nhanh theo những gì phép đo cho thấy mô hình làm được: so với mô hình gốc + clip thật (âm sắc nhạc cụ),
-# và độ sáng (run7 bám ở cả 3 nhạc cụ). Không có gợi ý cao độ: mô hình không điều khiển được.
+# Gợi ý nhanh: so với mô hình gốc và clip thật, và cặp ấm/sáng.
 PRESETS: List[Dict[str, Any]] = []
 for _inst, _seed in (("dan_bau", 7), ("dan_tranh", 2), ("sao_truc", 1)):
     PRESETS += [
@@ -88,10 +87,8 @@ for _inst, _seed in (("dan_bau", 7), ("dan_tranh", 2), ("sao_truc", 1)):
 PRESETS.append({"label": "Thổi nhanh", "instrument": "sao_truc", "mode": "lora", "attrs": {"pace": "fast"},
                 "cfg_scale": 3.5, "temperature": 1.0, "seed": 5})
 
-# Mức mô hình (run7) bám theo từng thuộc tính trong câu mô tả, đo trên Kaggle (notebooks/eval_attribute_control.ipynb, CFG 3.5,
-# 32 cặp câu trái nghĩa cùng seed mỗi nhạc cụ, đặc trưng đo trên audio sinh ra): win rate = xác suất clip sinh với giá trị
-# "cao" có số đo cao hơn clip sinh với giá trị "thấp"; 0.5 = không bám. sig = kiểm định dấu p < 0.05.
-# Nguồn: outputs/kaggle_eval_attr_run7/outputs/eval_attr_run7/attr_control_run7.json. Đo lại thì cập nhật bảng này.
+# Tỉ lệ thắng theo từng thuộc tính (0.5 = không bám; sig: kiểm định dấu p < 0.05), từ notebooks/eval_attribute_control.ipynb.
+# Nguồn: outputs/kaggle_eval_attr_run7/outputs/eval_attr_run7/attr_control_run7.json.
 ATTR_CONTROL: Dict[str, Dict[str, Dict[str, Any]]] = {
     "brightness":     {"dan_bau": {"win": 0.84, "sig": True}, "dan_tranh": {"win": 1.00, "sig": True},
                        "sao_truc": {"win": 0.91, "sig": True,
@@ -111,8 +108,7 @@ ATTR_CONTROL: Dict[str, Dict[str, Dict[str, Any]]] = {
                        "sao_truc": {"win": 0.56, "sig": False}},
 }
 
-# Kết quả run7 trên tập test (người chơi chưa gặp), hiện ở màn hình đầu và phần Thông tin mô hình.
-# Nguồn: outputs/kaggle_run7_attr/outputs/run7/metrics.json và attr_control_run7.json.
+# Kết quả trên tập test. Nguồn: outputs/kaggle_run7_attr/outputs/run7/metrics.json và attr_control_run7.json.
 EVAL_SUMMARY = [
     ["Nhận đúng nhạc cụ (Top-1, CLAP)", "đàn bầu 0,99 · đàn tranh 1,00 · sáo trúc 1,00 (mô hình gốc: 0,03 · 0,61 · 0,89)"],
     ["FAD-CLAP so với clip thật (thấp = giống hơn)", "đàn bầu 0,50 · đàn tranh 0,37 · sáo trúc 0,26 (mô hình gốc: 0,71 · 0,69 · 0,41)"],
@@ -154,7 +150,7 @@ class CaptionRequest(BaseModel):
     dynamics: Optional[Literal["soft", "strong"]] = None
 
 
-# Câu âm sắc của run6/run7 (hier_caption trong notebook): dạng câu gặp nhiều nhất lúc train.
+# Câu âm sắc như lúc train (hier_caption trong notebook).
 TIMBRE_WORDS = {"mellow": "a warm, mellow tone", "bright": "a bright, clear tone"}
 
 
@@ -295,8 +291,7 @@ def run_generation(req: GenerateRequest) -> Dict[str, Any]:
     curve = build_f0_curve(req.f0, req.duration)
     take_id = time.strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:6]
 
-    # Checkpoint mặc định (run7, như run6) không có nhánh F0: mô hình tự chọn cao độ, mục tiêu F0 (nếu có) bị bỏ qua.
-    # Giao diện không còn gửi mục tiêu cao độ; trường f0 chỉ giữ cho các checkpoint cũ run2–run4 có nhánh F0.
+    # Checkpoint mặc định không có nhánh F0; trường f0 chỉ dùng cho checkpoint cũ có nhánh F0.
     f0_ignored = curve is not None and not ENGINE.status.has_f0_encoder
     if f0_ignored:
         curve = None
